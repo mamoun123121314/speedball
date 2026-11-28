@@ -6,6 +6,8 @@ A local shared-screen 2D arcade game in development. Choose 1v1 or 2v2 on the an
 
 ### Installer packages
 
+On a fresh Windows clone, follow the [Windows x64 installer handoff](docs/windows-installer-handoff.md) to build the game, create the installer, and test installation, gameplay, and uninstall on a clean machine.
+
 Local macOS and Linux `beta.1` test snapshots, when present, are in `release/beta.1/` with installation notes and `SHA256SUMS`. That directory is Git-ignored, so a fresh clone does not include the installers. These snapshots are not a tagged release. A [Windows x64 packaging and smoke-test prototype](packaging/windows-prototype/README.md) is available for compatible build and test hosts but has not produced a verified Windows installer. See the [installer design](docs/superpowers/specs/2026-11-28-installers-design.md) for the planned tagged releases.
 
 Choose the artifact that matches your platform:
