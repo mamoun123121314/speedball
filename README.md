@@ -49,7 +49,7 @@ cmake --build --preset dev
 
 After configuring, run `./build_and_run.sh` to rebuild and launch. It opens a separate process when Python 3 is available and runs in the foreground otherwise. On macOS, you can also open `build/dev/Speedball.app` directly. Use a graphical session with an accelerated SDL renderer.
 
-Speedball starts in 4:3. Run `./build_and_run.sh --aspect=16:9` to start in widescreen, or press Left/Right in the pause menu to switch aspect ratios without restarting the match.
+Speedball starts windowed in 4:3. On the title screen, press the controller’s east button (B on Xbox), **Q**, or **Backspace** to toggle borderless desktop fullscreen without changing the player count. The footer shows the active display mode. Run `./build_and_run.sh --aspect=16:9` to start in widescreen, or press Left/Right in the pause menu to switch aspect ratios without restarting the match.
 
 ### Build release installers (planned)
 
@@ -94,7 +94,7 @@ After adding or replacing soundtrack MP3s, regenerate the shipped measurements w
 ### Connect multiple controllers
 
 1. Connect each controller to the **same computer**. Plug in a USB data cable or put the controller in pairing mode and add it in your operating system’s Bluetooth settings (macOS: **System Settings → Bluetooth**; Windows: **Settings → Bluetooth & devices** or **Devices** on Windows 10; Linux: your desktop’s Bluetooth settings). Pair one controller at a time and make sure each shows as connected. Leave all controllers connected while you play.
-2. On the Speedball title screen, select **1v1** for two players or **2v2** for four, then press **Start** or **Confirm** to open the lobby. Opening the lobby does not join a player.
+2. On the Speedball title screen, select **1v1** for two players or **2v2** for four, then press **Start** or **Confirm** to open the lobby. Opening the lobby does not join a player. During a match, each scoring player draws a character-specific quip while the defending team dissolves. Each player cycles through a shuffled pool without repeats, even across rematches with the same lineup. The death quote or Game Over banner follows.
 3. In the lobby, press **Confirm once on each controller** to claim a separate player slot. Confirm is the bottom face button: **A** on Xbox or **Cross (×)** on PlayStation. Check that each press adds a different player number (`P1`–`P4`). You can mix controllers with the two keyboard layouts; for example, 2v2 works with four controllers or two controllers plus both keyboard layouts.
 
 If a controller doesn’t join, check that it’s connected to the computer and that Speedball has focus. Try a USB data cable if Bluetooth pairing is unreliable. If a controller drops during a match, reconnect it (or connect a spare), press **Confirm** on that unassigned controller to reclaim the missing slot, then press **Start** to resume once all slots are filled.
@@ -111,7 +111,7 @@ Changes are saved by **player slot**, not by physical controller: a replacement 
 
 Each player chooses Purple or Green, then locks a character. Duplicate picks are allowed. Once both teams are full and locked, press **Start** to open the map vote. Each player starts on Default. Browse the six arena previews with Left/Right, Confirm to lock a vote, or Back to unlock it before everyone confirms. The map with the most votes wins; ties are drawn randomly among the tied leaders.
 
-In a match, move with A / D, Left / Right, or the controller D-pad / left stick. Jump with W, Up, or the controller's bottom face button by default. Double-tap S, Down, or controller down in midair to dive. Double-tap either horizontal direction to dash on the ground or in midair. Dash sideways into a resting ball to pop it straight up by about one and a half character heights. Escape or your Start binding toggles pause. After three goals, Confirm plays a rematch with the same lineup and map; Back returns to the lobby.
+In a match, move with A / D, Left / Right, or the controller D-pad / left stick. Jump with W, Up, or the controller's bottom face button by default. Every jump leaves a short-lived orb, even when you jump straight up. The ball can bounce off either team’s orbs without gaining speed or changing its last touch, and the orb disappears on contact. Double-tap S, Down, or controller down to drop through a floating platform or dive in midair. Double-tap either horizontal direction to dash on the ground or in midair. Dash sideways into a resting ball to pop it straight up by about one and a half character heights. Escape or your Start binding toggles pause. After three goals, Confirm plays a rematch with the same lineup and map; Back returns to the lobby.
 
 See the [design](docs/superpowers/specs/2026-11-27-speedball-design.md) and [implementation plan](docs/superpowers/plans/2026-11-27-speedball.md).
 

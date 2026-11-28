@@ -28,7 +28,6 @@ void GameLayer::start_match()
     vacant_ = {};
     clock_ = {};
     quote_.reset();
-    jump_circles_.clear();
     clear_inputs();
     animation_time_ = 0;
     for (int i = 0; i < match_.seat_count; ++i) {
@@ -71,7 +70,7 @@ std::optional<ControllerSettingsFrame> GameLayer::controller_settings_frame() co
     return controller_settings_.frame(controller_slots(), lineup_.has_value());
 }
 
-void GameLayer::on_input(LocalInputEvent event)
+void GameLayer::on_input(LocalInputEvent event, const std::function<void()>& toggle_display)
 {
     using Button = LocalButton;
     const bool fresh_press = controller_settings_.observe(event);
@@ -88,6 +87,10 @@ void GameLayer::on_input(LocalInputEvent event)
     }
     if (!lineup_) {
         if (!event.pressed) return;
+        if (lobby_.title && event.button == Button::Back) {
+            if (toggle_display) toggle_display();
+            return;
+        }
         std::optional<MenuAction> action;
         switch (event.button) {
         case Button::Left: action = MenuAction::Left; break;
@@ -141,6 +144,7 @@ void GameLayer::on_input(LocalInputEvent event)
                 else slot.locked = false;
             }
             lineup_.reset();
+            quips_ = {};
             lobby_.voting = false;
             lobby_.winner.reset();
             clear_inputs();
@@ -216,8 +220,6 @@ void GameLayer::OnUpdate(Hazel::Timestep elapsed)
     if (animate && match_.phase == Phase::Playing) {
         const float dt = std::clamp(elapsed.GetSeconds(), 0.f, static_cast<float>(8 * tick_seconds));
         animation_time_ += dt;
-        for (auto& circle : jump_circles_) circle.age += dt;
-        std::erase_if(jump_circles_, [](const JumpCircle& circle) { return circle.age >= jump_circle_lifetime; });
     }
     std::vector<Sound> sounds;
     for (const auto& event : clock_.advance(match_, elapsed.GetSeconds(), actions)) {
@@ -227,17 +229,15 @@ void GameLayer::OnUpdate(Hazel::Timestep elapsed)
                 sounds.push_back(*cue);
         }
         if (event.kind == EventKind::Kickoff) {
-            jump_circles_.clear();
             quote_.reset();
         }
         if (event.kind == EventKind::GoalCrossing) {
             controller_settings_.clear_gameplay_edges();
             down_taps_ = {};
             horizontal_taps_ = {};
+            quips_.on_goal(match_, roster_, quote_rng_);
             quote_ = match_.winner ? std::nullopt : pick_goal_quote(match_, roster_, event.side, quote_rng_);
         }
-        if (event.kind == EventKind::Jump)
-            jump_circles_.push_back({event.position.x, arena::height - event.position.y, 0, match_.teams[event.seat] == Side::Right});
     }
     if (audio_) audio_(music_for(false, &match_), sounds);
 
@@ -252,7 +252,10 @@ ArenaFrame GameLayer::frame() const
     result.seat_count = match_.seat_count;
     result.time = animation_time_;
     result.meters = match_.segments;
-    result.jump_circles = jump_circles_;
+    result.jump_circles.reserve(match_.jump_orbs.size());
+    for (const auto& orb : match_.jump_orbs)
+        result.jump_circles.push_back({orb.position.x, arena::height - orb.position.y,
+                                     static_cast<float>(orb.age_ticks * tick_seconds), orb.side == Side::Right});
     result.ball_x = std::lerp(previous.ball.position.x, match_.ball.position.x, blend);
     result.ball_y = arena::height - std::lerp(previous.ball.position.y, match_.ball.position.y, blend);
     result.defending_right = match_.defending == Side::Right;
@@ -296,15 +299,7 @@ ArenaFrame GameLayer::frame() const
         result.power_aim = PowerAimView{aim.seat, direction.x, -direction.y,
                                       (power_aim_ticks - aim.elapsed_ticks + 59) / 60};
     }
-    if (result.banner.empty() && match_.hit_streak.quip_ticks > 0) {
-        constexpr std::array<std::string_view, 4> lines{
-            "You can't understand a user's mind.",
-            "Friends don't mean a thing ...",
-            "Everyone is gay !",
-            "Looking California, Feeling Minnesota."};
-        const int seat = match_.hit_streak.speaker;
-        result.quip = Quip{seat, lines[static_cast<std::size_t>(roster_[seat])]};
-    }
+    if (result.banner.empty()) result.quips = quips_.visible(match_);
     for (int i = 0; i < match_.seat_count; ++i) {
         result.heat_ready[i] = match_.heat_charges[i] == HeatCharge::Ready;
         result.fire_seconds[i] = (match_.burn_ticks[i] + 59) / 60;

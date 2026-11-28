@@ -21,7 +21,7 @@ struct SeatAction {
 enum class Mode { OneVsOne, TwoVsTwo };
 enum class Side { Left, Right };
 enum class Phase { Playing, Dissolving, GameOver };
-enum class EventKind { Jump, Impact, Wrap, GoalCrossing, Death, Kickoff, PowerCatch, PowerLaunch };
+enum class EventKind { Jump, Impact, OrbDeflection, Wrap, GoalCrossing, Death, Kickoff, PowerCatch, PowerLaunch };
 enum class HeatCharge { Locked, Ready, Spent };
 struct PowerAim { int seat; bool left; int elapsed_ticks{}; };
 struct MatchEvent {
@@ -37,12 +37,8 @@ struct BallMomentum {
     bool wall_bonus_spent{};
 };
 
-struct HitStreak {
-    int hitter{-1};
-    int count{};
-    int speaker{-1};
-    int quip_ticks{};
-};
+
+struct JumpOrb { Vec2 position; Side side; int age_ticks{}; };
 
 struct SideDash { int direction{}; int remaining_ticks{}; };
 
@@ -57,10 +53,12 @@ struct Match {
     int dissolve_remaining{};
     int seat_count{};
     std::array<Body, 4> players{};
+    std::array<std::optional<std::size_t>, 4> dropping_through{};
     std::array<Side, 4> teams{};
     Body ball{};
     BallMomentum ball_momentum{};
-    HitStreak hit_streak{};
+    std::vector<JumpOrb> jump_orbs;
+
     std::array<bool, 4> ball_contacts{};
     std::array<SideDash, 4> side_dashes{};
     std::optional<int> last_ball_touch, last_scorer;
@@ -74,10 +72,12 @@ struct Match {
 };
 
 inline constexpr double tick_seconds = 1.0 / 60;
+inline constexpr int jump_orb_diameter = 22;
+inline constexpr int jump_orb_lifetime_ticks = 105;
 inline constexpr int power_burn_ticks = 300;
 inline constexpr int power_aim_ticks = 600;
 inline constexpr float ball_speed_limit = 720.f;
-inline constexpr int quip_duration_ticks = 90;
+
 inline constexpr int death_animation_ticks = 96;
 inline constexpr int death_message_ticks = 300;
 inline constexpr int final_message_ticks = 78;

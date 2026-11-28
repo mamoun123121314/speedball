@@ -16,6 +16,26 @@ void lock_votes(GameLayer& game, std::initializer_list<InputId> inputs)
     game.OnUpdate(1.f);
 }
 
+TEST(SetupFlow, TitleDisplayShortcutWorksForPadAndKeyboardWithoutChangingGameMode)
+{
+    GameLayer game;
+    int toggles = 0;
+    const auto toggle = [&] { ++toggles; };
+    game.on_input({pad(3), LocalButton::Right});
+    for (auto input : {pad(3), keys}) {
+        game.on_input({input, LocalButton::Back}, toggle);
+        game.on_input({input, LocalButton::Back, false}, toggle);
+        ASSERT_TRUE(game.setup_frame()->title);
+        EXPECT_EQ(game.setup_frame()->mode, Mode::TwoVsTwo);
+    }
+    EXPECT_EQ(toggles, 2);
+    game.on_input({keys, LocalButton::Start}, toggle);
+    ASSERT_FALSE(game.setup_frame()->title);
+    game.on_input({keys, LocalButton::Back}, toggle);
+    EXPECT_TRUE(game.setup_frame()->title);
+    EXPECT_EQ(toggles, 2);
+}
+
 TEST(SetupFlow, StartOpensLobbyWithoutJoiningAndBackRestartsTitleClock)
 {
     GameLayer game;

@@ -1,3 +1,4 @@
+#include "app/goal_quips.hpp"
 #include "match/match.hpp"
 
 #include <algorithm>
@@ -23,6 +24,146 @@ TEST(Rally, KickoffBallRestsOnTopPlatform)
     EXPECT_FLOAT_EQ(match.ball.position.x, 160);
     EXPECT_NEAR(match.ball.position.y, resting_y, .002f);
     EXPECT_FLOAT_EQ(match.ball.velocity.y, 0);
+}
+
+TEST(Rally, NeutralJumpCreatesAnIndependentOrb)
+{
+    auto match = make_match(Mode::OneVsOne);
+    const Vec2 start = match.players[0].position;
+    std::array<SeatAction, 4> actions{{{0, true}}};
+    step(match, actions);
+    ASSERT_EQ(match.jump_orbs.size(), 1u);
+    EXPECT_FLOAT_EQ(match.jump_orbs.front().position.x, start.x);
+    EXPECT_FLOAT_EQ(match.jump_orbs.front().position.y, start.y);
+    EXPECT_EQ(match.jump_orbs.front().side, Side::Left);
+    EXPECT_EQ(match.jump_orbs.front().age_ticks, 0);
+    actions[0].horizontal = 1;
+    step(match, actions);
+    ASSERT_EQ(match.jump_orbs.size(), 2u);
+    EXPECT_GT(match.jump_orbs.back().position.y, start.y);
+    EXPECT_EQ(match.jump_orbs.front().age_ticks, 1);
+    reset_match(match);
+    EXPECT_TRUE(match.jump_orbs.empty());
+}
+
+TEST(Rally, OrbExpiryFreezesWhilePaused)
+{
+    auto match = make_match(Mode::OneVsOne);
+    match.jump_orbs.push_back({{32, 70}, Side::Left, 104});
+    set_paused(match, true);
+    step(match, {});
+    ASSERT_EQ(match.jump_orbs.size(), 1u);
+    EXPECT_EQ(match.jump_orbs.front().age_ticks, 104);
+    set_paused(match, false);
+    step(match, {});
+    EXPECT_TRUE(match.jump_orbs.empty());
+}
+
+TEST(Rally, OrbReflectsFastBallOnceForEitherColor)
+{
+    for (Side side : {Side::Left, Side::Right}) {
+        auto match = make_match(Mode::OneVsOne);
+        match.ball = {{140, 90}, {720, 0}, {4, 4}};
+        match.straight_power_shot = true;
+        match.jump_orbs.push_back({{160, 90}, side});
+        match.last_ball_touch = 1;
+        match.ball_momentum = {2, true};
+        const auto events = step(match, {});
+        EXPECT_EQ(count(events, EventKind::OrbDeflection), 1);
+        EXPECT_EQ(count(events, EventKind::Impact), 0);
+        EXPECT_TRUE(match.jump_orbs.empty());
+        EXPECT_NEAR(match.ball.velocity.x, -720, .01f);
+        EXPECT_LT(match.ball.position.x, 145);
+        EXPECT_EQ(match.last_ball_touch, 1);
+        EXPECT_EQ(match.ball_momentum.hits, 2);
+        EXPECT_TRUE(match.ball_momentum.wall_bonus_spent);
+    }
+}
+
+TEST(Rally, GrazingSweepDeflectsEvenWhenBothEndpointsMissTheOrb)
+{
+    auto match = make_match(Mode::OneVsOne);
+    match.ball = {{154,104.5f},{720,0},{4,4}};
+    match.straight_power_shot = true;
+    match.jump_orbs.push_back({{160,90},Side::Right});
+    EXPECT_EQ(count(step(match, {}), EventKind::OrbDeflection), 1);
+    EXPECT_GT(match.ball.velocity.y, 300);
+}
+
+TEST(Rally, ReboundingBallCanHitAPlayerOnItsReturnLeg)
+{
+    auto match = make_match(Mode::OneVsOne);
+    match.players[0] = {{128,85},{},{5,7}};
+    match.ball = {{140,90},{720,0},{4,4}};
+    match.straight_power_shot = true;
+    match.jump_orbs.push_back({{160,90},Side::Right});
+    const auto events = step(match, {});
+    ASSERT_EQ(events.size(), 2u);
+    EXPECT_EQ(events[0].kind, EventKind::OrbDeflection);
+    EXPECT_EQ(events[1].kind, EventKind::Impact);
+    EXPECT_EQ(match.last_ball_touch, 0);
+    EXPECT_TRUE(match.jump_orbs.empty());
+}
+
+TEST(Rally, OrbUsesRoundNormalAndLetsAnOverlappingBallExit)
+{
+    auto match = make_match(Mode::OneVsOne);
+    match.ball = {{160, 96}, {-720, 0}, {4, 4}};
+    match.straight_power_shot = true;
+    match.jump_orbs.push_back({{160, 90}, Side::Left});
+    EXPECT_EQ(count(step(match, {}), EventKind::OrbDeflection), 0);
+    EXPECT_EQ(count(step(match, {}), EventKind::OrbDeflection), 0);
+    ASSERT_EQ(match.jump_orbs.size(), 1u);
+    match.ball.velocity = {720, 0};
+    EXPECT_EQ(count(step(match, {}), EventKind::OrbDeflection), 1);
+    EXPECT_GT(match.ball.velocity.y, 300);
+    EXPECT_LT(match.ball.velocity.x, 0);
+}
+
+TEST(Rally, DropThroughLandsOnTheNextPlatform)
+{
+    auto match = make_match(Mode::OneVsOne, arena::MapId::FourPlatforms);
+    match.players[0] = {{200,99},{},{5,7},true};
+    match.players[1] = {{201,99},{},{5,7},true};
+    match.ball = {{221,96},{},{4,4},true};
+    std::array<SeatAction, 4> actions{};
+    actions[0].dive = true;
+    step(match, actions);
+    EXPECT_LT(match.players[0].position.y, 99);
+    EXPECT_FALSE(match.players[0].grounded);
+    EXPECT_TRUE(match.jump_orbs.empty());
+    for (int i = 0; i < 48; ++i) step(match, {});
+    EXPECT_TRUE(match.players[0].grounded);
+    EXPECT_NEAR(match.players[0].position.y, 59, .01);
+    EXPECT_NEAR(match.players[1].position.y, 99, .01);
+    EXPECT_NEAR(match.ball.position.y, 96, .01);
+}
+
+TEST(Rally, DropDoesNotPassThroughFloorOrGoalLedge)
+{
+    for (auto id : {arena::MapId::Default, arena::MapId::ThreePlatforms}) {
+        auto match = make_match(Mode::OneVsOne, id);
+        const bool floor = id == arena::MapId::Default;
+        const float y = floor ? 19.f : 59.f;
+        match.players[0] = {{floor ? 75.f : 17.f,y},{},{5,7},true};
+        std::array<SeatAction, 4> actions{};
+        actions[0].dive = true;
+        step(match, actions);
+        EXPECT_TRUE(match.players[0].grounded);
+        EXPECT_NEAR(match.players[0].position.y, y, .01);
+        EXPECT_TRUE(match.jump_orbs.empty());
+    }
+}
+
+TEST(Rally, JumpTakesPriorityOverDropOnPlatform)
+{
+    auto match = make_match(Mode::OneVsOne);
+    match.players[0] = {{75,77},{},{5,7},true};
+    std::array<SeatAction, 4> actions{};
+    actions[0].jump = actions[0].dive = true;
+    step(match, actions);
+    EXPECT_GT(match.players[0].position.y, 77);
+    EXPECT_EQ(match.jump_orbs.size(), 1u);
 }
 
 TEST(Rally, RepeatedAirborneJumpsCarryMomentum)
@@ -92,7 +233,7 @@ TEST(Rally, DistinctAirborneHitsBuildSpeedAndChargeOnlyFirstWall)
     EXPECT_FLOAT_EQ(rebound(match), normal_wall);
 }
 
-TEST(Rally, EveryThirdConsecutiveHitShowsAQuipForThatSeat)
+TEST(Rally, ThreeConsecutiveHitsDoNotShowSpeechBubbles)
 {
     auto match = make_match(Mode::OneVsOne);
     const auto hit = [&](int seat) {
@@ -104,33 +245,10 @@ TEST(Rally, EveryThirdConsecutiveHitShowsAQuipForThatSeat)
         match.ball = {{139, 82}, {}, {4, 4}};
         EXPECT_EQ(count(step(match, {}), EventKind::Impact), 1);
     };
-    hit(0);
-    hit(0);
-    EXPECT_EQ(match.hit_streak.quip_ticks, 0);
-    hit(1); // Even a different character on the same team would break the seat's streak.
-    hit(0);
-    hit(0);
-    EXPECT_EQ(match.hit_streak.quip_ticks, 0);
-    hit(0);
-    EXPECT_EQ(match.hit_streak.speaker, 0);
-    EXPECT_EQ(match.hit_streak.quip_ticks, quip_duration_ticks);
-    set_paused(match, true);
-    step(match, {});
-    EXPECT_EQ(match.hit_streak.quip_ticks, quip_duration_ticks);
-    set_paused(match, false);
-    match.ball = make_match(Mode::OneVsOne).ball;
-    constexpr int one_and_a_half_seconds = static_cast<int>(1.5 / tick_seconds);
-    for (int i = 0; i < one_and_a_half_seconds - 1; ++i) step(match, {});
-    EXPECT_EQ(match.hit_streak.quip_ticks, 1);
-    step(match, {});
-    EXPECT_EQ(match.hit_streak.quip_ticks, 0);
-    hit(0);
-    hit(0);
-    EXPECT_EQ(match.hit_streak.quip_ticks, 0);
-    hit(0);
-    EXPECT_EQ(match.hit_streak.quip_ticks, quip_duration_ticks);
-    reset_match(match);
-    EXPECT_EQ(match.hit_streak.quip_ticks, 0);
+    for (int i = 0; i < 3; ++i) {
+        hit(0);
+        EXPECT_EQ(GoalQuips{}.visible(match), (std::array<std::string_view, 4>{}));
+    }
 }
 
 TEST(Rally, LandingOnFloorOrPlatformClearsTheHitChain)

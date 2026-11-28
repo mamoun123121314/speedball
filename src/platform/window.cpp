@@ -41,6 +41,25 @@ Rect fit_viewport(Size drawable, Size arena)
     return {(drawable.width - width) / 2, (drawable.height - height) / 2, width, height};
 }
 
+Rect fullscreen_viewport(Size desktop, AspectRatio aspect, Size scene)
+{
+    const auto outer = fit_viewport(desktop, window_size_for(aspect));
+    auto fit = fit_viewport({outer.width, outer.height}, scene);
+    fit.x += outer.x;
+    fit.y += outer.y;
+    return fit;
+}
+
+bool is_borderless(SDL_Window& window)
+{
+    return (SDL_GetWindowFlags(&window) & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN_DESKTOP;
+}
+
+bool toggle_borderless(SDL_Window& window)
+{
+    return SDL_SetWindowFullscreen(&window, is_borderless(window) ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP) == 0;
+}
+
 void check_window_icon(const std::filesystem::path& icon_path)
 {
     read_png(icon_path, icon_size, icon_size);
@@ -48,7 +67,7 @@ void check_window_icon(const std::filesystem::path& icon_path)
 
 int run_game(Hazel::Layer& layer, Size window_size, const std::filesystem::path& icon_path,
              const std::function<bool(SDL_Renderer&, Size)>& draw,
-             const std::function<void()>& release, const InputSink& input,
+             const std::function<void()>& release, const WindowInputSink& input,
              const std::function<Size()>& preferred_size)
 {
     SDL_SetMainReady();
@@ -84,6 +103,7 @@ int run_game(Hazel::Layer& layer, Size window_size, const std::filesystem::path&
     }
 
     LocalInput devices;
+    const InputSink dispatch = input ? InputSink{[&](LocalInputEvent e) { input(e, *window); }} : InputSink{};
     layer.OnAttach();
     struct Cleanup {
         Hazel::Layer& layer;
@@ -101,7 +121,7 @@ int run_game(Hazel::Layer& layer, Size window_size, const std::filesystem::path&
                 running = false;
                 break;
             }
-            devices.dispatch(event, input);
+            devices.dispatch(event, dispatch);
             if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
                 FocusLost lost;
                 layer.OnEvent(lost);
@@ -112,7 +132,7 @@ int run_game(Hazel::Layer& layer, Size window_size, const std::filesystem::path&
             }
         }
         if (!running) break;
-        if (preferred_size) {
+        if (preferred_size && !is_borderless(*window)) {
             const Size selected = preferred_size();
             if (selected != window_size) {
                 window_size = selected;

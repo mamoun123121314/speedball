@@ -4,6 +4,7 @@
 #include <cmath>
 #include <limits>
 #include <numbers>
+#include <span>
 #include <utility>
 
 namespace speedball {
@@ -24,8 +25,23 @@ constexpr int dash_pop_ticks = 9;
 // The four idle sprites are roughly 25 arena units tall, excluding transparent padding.
 constexpr float dash_pop_height = 1.5f * 25.f;
 
-enum class Boundary { Solid, SideWall, Portal, Goal };
-struct Hit { float time{2}; Vec2 normal{}; Boundary boundary{}; Side defending{}; };
+enum class Boundary { Solid, SideWall, Portal, Goal, Orb };
+struct Hit { float time{2}; Vec2 normal{}; Boundary boundary{}; Side defending{}; std::size_t orb{}; };
+
+constexpr int max_sweeps = 8;
+struct BallLeg {
+    Vec2 start, end, velocity;
+    float from, to;
+    BallMomentum momentum;
+    bool grounded, straight;
+    std::size_t event_count, spent_count;
+};
+struct OrbTrace {
+    const std::vector<JumpOrb>& orbs;
+    std::array<BallLeg, max_sweeps> legs;
+    std::array<std::size_t, max_sweeps> spent;
+    std::size_t leg_count{}, spent_count{};
+};
 
 Hit sweep_box(Vec2 start, Vec2 delta, arena::Box b)
 {
@@ -63,14 +79,29 @@ Hit sweep_corner(Vec2 p, Vec2 d, Vec2 half, const arena::Corner& c)
     return {std::max(0.f,t), at*(-1.f/c.radius)};
 }
 
-bool advance(const arena::Layout& layout, Body& body, float rate, int seat, TickEvents& events, BallMomentum* momentum = nullptr,
-             bool* straight_shot = nullptr, float* goal_fraction = nullptr)
+Hit sweep_orb(Vec2 start, Vec2 delta, Vec2 center, float radius)
+{
+    const Vec2 relative = start - center;
+    const float gap = dot(relative, relative) - radius*radius;
+    const float inward = dot(relative, delta);
+    const float discriminant = inward*inward - dot(delta, delta)*gap;
+    if (gap < -slop || inward >= 0 || discriminant <= 0) return {};
+    const float time = std::max(0.f, gap) / (-inward + std::sqrt(discriminant));
+    if (time > 1) return {};
+    const Vec2 normal = relative + delta*time;
+    return {time, normal*(1.f/std::hypot(normal.x, normal.y)), Boundary::Orb};
+}
+
+bool advance(const arena::Layout& layout, Body& body, float rate, int seat, TickEvents& events,
+             std::optional<std::size_t> ignored_solid = {}, BallMomentum* momentum = nullptr,
+             bool* straight_shot = nullptr, float* goal_fraction = nullptr, OrbTrace* trace = nullptr)
 {
     const bool ball = momentum != nullptr;
     bool wrapped = false;
     body.grounded = false;
-    float remaining = tick_seconds * rate;
-    for (int i = 0; i < 8 && remaining > 0; ++i) {
+    const float duration = tick_seconds * rate;
+    float remaining = duration;
+    for (int i = 0; i < max_sweeps && remaining > 0; ++i) {
         const Vec2 p = body.position;
         const Vec2 d = body.velocity * remaining;
         Hit hit;
@@ -104,7 +135,9 @@ bool advance(const arena::Layout& layout, Body& body, float rate, int seat, Tick
             if (t <= hit.time && offset-radius >= mouth.low && offset+radius <= mouth.high)
                 hit = {t, {}, Boundary::Goal, mouth.defending_right ? Side::Right : Side::Left};
         }
-        for (const auto& b : layout.solids) {
+        for (std::size_t index = 0; index < layout.solids.size(); ++index) {
+            if (ignored_solid == index) continue;
+            const auto& b = layout.solids[index];
             const auto platform = sweep_box(p, d, {b.left-body.half.x, b.right+body.half.x,
                                                    b.bottom-body.half.y, b.top+body.half.y});
             if (platform.time < hit.time) hit = platform;
@@ -113,12 +146,36 @@ bool advance(const arena::Layout& layout, Body& body, float rate, int seat, Tick
             const Hit bank = sweep_corner(p,d,body.half,corner);
             if (bank.time < hit.time) hit = bank;
         }
+        if (trace) {
+            const auto spent = std::span(trace->spent).first(trace->spent_count);
+            for (std::size_t orb = 0; orb < trace->orbs.size(); ++orb) {
+                if (std::ranges::find(spent, orb) != spent.end()) continue;
+                Hit bounce = sweep_orb(p, d, trace->orbs[orb].position, jump_orb_diameter/2.f + body.half.x);
+                if (bounce.time < hit.time) {
+                    bounce.orb = orb;
+                    hit = bounce;
+                }
+            }
+            const float travel = std::min(1.f, hit.time);
+            trace->legs[trace->leg_count++] = {p, p+d*travel, body.velocity, 1-remaining/duration,
+                1-remaining*(1-travel)/duration, *momentum, body.grounded, *straight_shot,
+                events.size(), trace->spent_count};
+        }
         if (hit.time > 1) {
             body.position = p+d;
             break;
         }
         body.position = p + d*hit.time;
         remaining *= 1-hit.time;
+        if (hit.boundary == Boundary::Orb) {
+            body.position = body.position + hit.normal*slop;
+            body.velocity = body.velocity - hit.normal*(2*dot(body.velocity, hit.normal));
+            body.grounded = false;
+            *straight_shot = false;
+            trace->spent[trace->spent_count++] = hit.orb;
+            events.push_back({EventKind::OrbDeflection, -1, {}, body.position});
+            continue;
+        }
         if (hit.boundary == Boundary::Portal) {
             if (hit.normal.x != 0)
                 body.position.x = hit.normal.x > 0 ? arena::field.right-body.half.x-slop : arena::field.left+body.half.x+slop;
@@ -127,7 +184,7 @@ bool advance(const arena::Layout& layout, Body& body, float rate, int seat, Tick
             wrapped = true;
         } else if (hit.boundary == Boundary::Goal) {
             events.push_back({EventKind::GoalCrossing, seat, hit.defending, body.position});
-            if (goal_fraction) *goal_fraction = std::clamp(1.f - remaining / static_cast<float>(tick_seconds * rate), 0.f, 1.f);
+            if (goal_fraction) *goal_fraction = std::clamp(1.f - remaining / duration, 0.f, 1.f);
             return wrapped;
         } else {
             if (straight_shot) *straight_shot = false;
@@ -247,6 +304,8 @@ TickEvents step(Match& match, const std::array<SeatAction, 4>& actions)
         }
         return events;
     }
+    for (auto& orb : match.jump_orbs) ++orb.age_ticks;
+    std::erase_if(match.jump_orbs, [](const JumpOrb& orb) { return orb.age_ticks >= jump_orb_lifetime_ticks; });
     const auto& layout = arena::layout(match.map);
     auto& ball = match.ball;
     for (int i = 0; i < match.seat_count; ++i) {
@@ -272,11 +331,14 @@ TickEvents step(Match& match, const std::array<SeatAction, 4>& actions)
             }
         }
     }
-    auto& streak = match.hit_streak;
-    if (streak.quip_ticks > 0) --streak.quip_ticks;
+
     std::array<Vec2, 4> start{};
     std::array<bool, 4> discontinuous{};
     std::array<float, 4> rate{};
+    const auto leave_orb = [&](int seat, Vec2 position) {
+        match.jump_orbs.push_back({position, match.teams[seat]});
+        events.push_back({EventKind::Jump, seat, {}, position});
+    };
     for (int i = 0; i < match.seat_count; ++i) {
         Body& p = match.players[i];
         if (match.power_aim && match.power_aim->seat == i) continue;
@@ -297,15 +359,31 @@ TickEvents step(Match& match, const std::array<SeatAction, 4>& actions)
         p.velocity.y -= 310*tick_seconds;
         if (actions[i].dive && !grounded) {
             p.velocity.y = std::max(-480.f, std::min(0.f, p.velocity.y) - 155.f);
-            events.push_back({EventKind::Jump, i, {}, p.position});
+            leave_orb(i, p.position);
         } else if (actions[i].jump) {
             p.velocity.x = std::clamp(p.velocity.x + input*27, -480.f, 480.f);
             p.velocity.y = std::min(480.f, std::max(0.f, p.velocity.y) + 103);
-            events.push_back({EventKind::Jump, i, {}, p.position});
+            leave_orb(i, p.position);
+        } else if (actions[i].dive) {
+            for (std::size_t index = 0; index < layout.solids.size(); ++index) {
+                const auto& support = layout.solids[index];
+                if (support.droppable && std::abs(p.position.y - p.half.y - support.top) <= 2*slop &&
+                    p.position.x + p.half.x > support.left && p.position.x - p.half.x < support.right) {
+                    match.dropping_through[i] = index;
+                    p.velocity.y = std::min(p.velocity.y, -90.f);
+                    break;
+                }
+            }
         }
         start[i] = p.position;
         rate[i] = player_rate(layout, p.position);
-        discontinuous[i] = advance(layout, p, rate[i], i, events);
+        auto& drop = match.dropping_through[i];
+        discontinuous[i] = advance(layout, p, rate[i], i, events, drop);
+        if (drop) {
+            const auto& ignored = layout.solids[*drop];
+            if (p.position.y + p.half.y <= ignored.bottom || p.position.y - p.half.y >= ignored.top ||
+                p.position.x + p.half.x <= ignored.left || p.position.x - p.half.x >= ignored.right) drop.reset();
+        }
     }
 
     if (match.power_aim) {
@@ -325,32 +403,111 @@ TickEvents step(Match& match, const std::array<SeatAction, 4>& actions)
     }
     const Vec2 ball_start = ball.position;
     float goal_fraction = 1.f;
-    const bool wrapped_ball = advance(layout, ball, 1, -1, events, &match.ball_momentum, &match.straight_power_shot, &goal_fraction);
+    OrbTrace trace{match.jump_orbs};
+    const bool wrapped_ball = advance(layout, ball, 1, -1, events, {}, &match.ball_momentum,
+        &match.straight_power_shot, &goal_fraction, match.jump_orbs.empty() ? nullptr : &trace);
     const bool goal = !events.empty() && events.back().kind == EventKind::GoalCrossing;
-    const auto player_at_ball_end = [&](int seat) {
+    const bool segmented = trace.spent_count != 0;
+    // Keep the established contact path for ticks with no orb bounce.
+    const BallLeg direct{ball_start, ball.position, ball.velocity, 0, goal_fraction};
+    const auto legs = segmented ? std::span<const BallLeg>(trace.legs).first(trace.leg_count)
+                                : std::span<const BallLeg>(&direct, 1);
+    const auto player_at = [&](int seat, float time) {
         const Vec2 end = match.players[seat].position;
-        return (goal && !discontinuous[seat] ? start[seat] + (end - start[seat])*goal_fraction : end) + player_ball_center;
+        return (discontinuous[seat] ? end : start[seat] + (end - start[seat])*time) + player_ball_center;
     };
-    float catch_time = goal ? 1.f : 2.f;
-    int catcher = -1;
+    struct PlayerContact {
+        int seat;
+        float time, local_time, closing;
+        const BallLeg* leg;
+        Vec2 face, extent;
+        float offset_y;
+        bool swept, overlaps;
+    };
+    struct Catch { int seat; float time, local_time; const BallLeg* leg; };
+    std::optional<Catch> catch_contact;
+    std::optional<PlayerContact> contact;
+    const auto old_contacts = match.ball_contacts;
+    const auto exempt = match.exempt_shooter;
     for (int i = 0; i < match.seat_count; ++i) {
-        if (match.burn_ticks[i] <= 0 || match.exempt_shooter == i) continue;
+        const Body& p = match.players[i];
         const Vec2 extent = player_ball_half + ball.half;
-        const Vec2 relative = ball.position - player_at_ball_end(i);
         const auto overlaps = [&](Vec2 position) {
             return std::abs(position.x) <= extent.x && std::abs(position.y) <= extent.y;
         };
-        if (wrapped_ball || discontinuous[i]) {
-            if (overlaps(relative) && catch_time > 1.f) { catcher = i; catch_time = 1; }
-        } else {
-            const Vec2 initial = ball_start - (start[i] + player_ball_center);
-            const Hit hit = sweep_box(initial, relative-initial, {-extent.x, extent.x, -extent.y, extent.y});
-            const float time = overlaps(initial) ? 0.f : hit.time <= 1.f ? hit.time : overlaps(relative) ? 1.f : 2.f;
-            if (time < catch_time) { catcher = i; catch_time = time; }
+        const bool overlaps_end = overlaps(ball.position - player_at(i, goal_fraction));
+        if (exempt == i) continue;
+        match.ball_contacts[i] = overlaps_end;
+        const bool can_catch = match.burn_ticks[i] > 0;
+        const bool sweep = !discontinuous[i] && (segmented || !wrapped_ball);
+        for (const auto& leg : legs) {
+            if (!sweep && &leg != &legs.back()) continue;
+            const Vec2 initial = leg.start - player_at(i, leg.from);
+            const Vec2 relative = sweep ? leg.end - player_at(i, leg.to) : ball.position - player_at(i, goal_fraction);
+            const Hit swept = sweep ? sweep_box(initial, relative-initial, {-extent.x, extent.x, -extent.y, extent.y}) : Hit{};
+            const bool swept_hit = swept.time <= 1;
+            const bool started_overlapping = sweep && overlaps(initial);
+            if (!swept_hit && !started_overlapping && !overlaps(relative)) continue;
+            const float local_time = swept_hit ? swept.time : started_overlapping ? 0.f : 1.f;
+            const float time = std::lerp(leg.from, leg.to, local_time);
+            if (goal && time >= goal_fraction) continue;
+            if (can_catch) {
+                const float catch_local = started_overlapping ? 0.f : local_time;
+                const float at = std::lerp(leg.from, leg.to, catch_local);
+                if (!catch_contact || at < catch_contact->time) catch_contact = Catch{i, at, catch_local, &leg};
+            }
+            if (old_contacts[i]) continue;
+            const Vec2 at_hit = sweep ? initial + (relative-initial)*local_time : relative;
+            Vec2 face = swept.normal;
+            if (!swept_hit) {
+                if (std::abs(at_hit.y)/extent.y > std::abs(at_hit.x)/extent.x)
+                    face = {0, at_hit.y < 0 ? -1.f : 1.f};
+                else
+                    face = {at_hit.x < 0 ? -1.f : at_hit.x > 0 ? 1.f : match.teams[i] == Side::Left ? 1.f : -1.f, 0};
+            }
+            const float closing = dot(p.velocity*rate[i] - leg.velocity, face);
+            if (closing <= 0) continue;
+            // Keep later impacts eligible for the next tick's new path.
+            match.ball_contacts[i] = false;
+            if (!contact || time < contact->time || (time == contact->time && closing > contact->closing))
+                contact = PlayerContact{i, time, local_time, closing, &leg, face, extent, at_hit.y, swept_hit, overlaps_end};
         }
     }
-    if (catcher >= 0) {
-        if (goal) events.pop_back();
+
+    const bool caught = catch_contact && (!segmented || !contact || catch_contact->time <= contact->time);
+    float actual_time = goal_fraction;
+    if (segmented) {
+        // The passive sweep is provisional until the earliest player contact is known.
+        const BallLeg* stop = caught ? catch_contact->leg : contact ? contact->leg : nullptr;
+        if (stop) {
+            const float fraction = caught ? catch_contact->local_time : contact->local_time;
+            actual_time = std::lerp(stop->from, stop->to, fraction);
+            ball.position = stop->start + (stop->end - stop->start)*fraction;
+            ball.velocity = stop->velocity;
+            ball.grounded = stop->grounded;
+            match.ball_momentum = stop->momentum;
+            match.straight_power_shot = stop->straight;
+            events.resize(stop->event_count);
+            trace.spent_count = stop->spent_count;
+            match.ball_contacts = old_contacts;
+            for (int i = 0; i < match.seat_count; ++i) {
+                const Vec2 offset = ball.position - player_at(i, actual_time);
+                const Vec2 extent = player_ball_half + ball.half;
+                if (std::abs(offset.x) > extent.x || std::abs(offset.y) > extent.y) match.ball_contacts[i] = false;
+            }
+        }
+        auto spent = std::span(trace.spent).first(trace.spent_count);
+        std::ranges::sort(spent, std::ranges::greater{});
+        for (const auto orb : spent) match.jump_orbs.erase(match.jump_orbs.begin() + orb);
+    }
+    if (exempt) {
+        const Vec2 offset = ball.position - player_at(*exempt, actual_time);
+        const Vec2 extent = player_ball_half + ball.half;
+        if (std::abs(offset.x) > extent.x || std::abs(offset.y) > extent.y) match.exempt_shooter.reset();
+    }
+    if (caught) {
+        if (goal && !segmented) events.pop_back();
+        const int catcher = catch_contact->seat;
         auto& owner = match.players[catcher];
         const bool left = match.facing_left[catcher];
         ball.position = held_ball_position(layout, ball, owner, left);
@@ -368,56 +525,10 @@ TickEvents step(Match& match, const std::array<SeatAction, 4>& actions)
         events.push_back({EventKind::PowerCatch, catcher, {}, ball.position});
         return events;
     }
-    struct PlayerContact {
-        int seat;
-        float time, closing;
-        Vec2 face, extent;
-        float offset_y;
-        bool swept, overlaps;
-    };
-    std::optional<PlayerContact> contact;
-    // Choose the first impact on the original trajectory, before changing the ball's velocity.
-    // Seat order must not decide which player gets credit on a contested shot.
-    for (int i = 0; i < match.seat_count; ++i) {
-        const Body& p = match.players[i];
-        const Vec2 extent = player_ball_half + ball.half;
-        const Vec2 relative = ball.position - player_at_ball_end(i);
-        const bool overlaps = std::abs(relative.x) <= extent.x && std::abs(relative.y) <= extent.y;
-        if (match.exempt_shooter == i) {
-            if (!overlaps) match.exempt_shooter.reset();
-            continue;
-        }
-        const bool already_touching = match.ball_contacts[i];
-        match.ball_contacts[i] = overlaps;
-        if (already_touching) continue;
-        const Vec2 initial = ball_start - (start[i] + player_ball_center);
-        const Hit swept = discontinuous[i] || wrapped_ball ? Hit{} :
-            sweep_box(initial, relative-initial, {-extent.x, extent.x, -extent.y, extent.y});
-        const bool swept_hit = swept.time <= 1;
-        const bool started_overlapping = !discontinuous[i] && !wrapped_ball &&
-            std::abs(initial.x) <= extent.x && std::abs(initial.y) <= extent.y;
-        if (!swept_hit && !overlaps && !started_overlapping) continue;
-        const float time = swept_hit ? swept.time : started_overlapping ? 0.f : 1.f;
-        if (goal && time >= 1.f) continue;
-        const Vec2 at_hit = started_overlapping || swept_hit ? initial + (relative-initial)*time : relative;
-        Vec2 face = swept.normal;
-        if (!swept_hit) {
-            if (std::abs(at_hit.y)/extent.y > std::abs(at_hit.x)/extent.x)
-                face = {0, at_hit.y < 0 ? -1.f : 1.f};
-            else
-                face = {at_hit.x < 0 ? -1.f : at_hit.x > 0 ? 1.f : match.teams[i] == Side::Left ? 1.f : -1.f, 0};
-        }
-        const float closing = dot(p.velocity*rate[i] - ball.velocity, face);
-        if (closing <= 0) continue;
-        // Leave later impacts eligible to be checked again on the next tick's new path.
-        match.ball_contacts[i] = false;
-        if (!contact || time < contact->time || (time == contact->time && closing > contact->closing))
-            contact = PlayerContact{i, time, closing, face, extent, at_hit.y, swept_hit, overlaps};
-    }
 
     if (goal && !contact) {
         ball.velocity = {};
-        streak = {};
+
         match.defending = events.back().side;
         if (match.last_ball_touch && match.teams[*match.last_ball_touch] != match.defending) {
             const int scorer = *match.last_ball_touch;
@@ -448,10 +559,11 @@ TickEvents step(Match& match, const std::array<SeatAction, 4>& actions)
         const int i = contact->seat;
         const auto& p = match.players[i];
         const auto face = contact->face, extent = contact->extent;
-        if (goal) {
+        if (segmented) ball.position = ball.position + face*slop;
+        else if (goal) {
             // The player changed the ball's path before it reached the line.
             events.pop_back();
-            ball.position = ball_start + (ball.position - ball_start)*contact->time + face*slop;
+            ball.position = ball_start + (ball.position - ball_start)*contact->local_time + face*slop;
         }
         const float closing = contact->closing;
         match.last_ball_touch = i;
@@ -487,7 +599,7 @@ TickEvents step(Match& match, const std::array<SeatAction, 4>& actions)
             const float target_speed = std::min(ball_speed_limit, std::max(launched_speed, carried_speed));
             if (launched_speed > slop) ball.velocity = ball.velocity * (target_speed / launched_speed);
             if (ball.velocity.y > 0) ball.grounded = false;
-            if (!goal && contact->swept && contact->overlaps) {
+            if (!segmented && !goal && contact->swept && contact->overlaps) {
                 const auto center = p.position + player_ball_center;
                 if (face.x != 0) ball.position.x = center.x + face.x*(extent.x+slop);
                 else ball.position.y = center.y + face.y*(extent.y+slop);
@@ -495,15 +607,7 @@ TickEvents step(Match& match, const std::array<SeatAction, 4>& actions)
                 ball.position.y = std::clamp(ball.position.y, arena::field.bottom+ball.half.y, arena::field.top-ball.half.y);
             }
         }
-        if (streak.hitter != i) {
-            streak.hitter = i;
-            streak.count = 0;
-        }
-        if (++streak.count == 3) {
-            streak.speaker = i;
-            streak.quip_ticks = quip_duration_ticks;
-            streak.count = 0;
-        }
+
         events.push_back({EventKind::Impact, i, {}, ball.position});
         match.ball_contacts[i] = !vertical_pop;
     }

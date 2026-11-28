@@ -131,6 +131,50 @@ TEST(PowerShotCredit, DefenderCanRedirectAnUnscoredBallBeforeTheLine)
     EXPECT_EQ(match.segments[0], 3);
 }
 
+TEST(PowerShotCredit, DefenderSavesBeforeOrbAndGoal)
+{
+    auto match = make_match(Mode::OneVsOne);
+    match.players[0] = {{13,66}, {}, {5,7}};
+    match.ball = {{25,71}, {-1000,0}, {4,4}};
+    match.jump_orbs.push_back({{15,84}, Side::Right});
+    const auto events = step(match, {});
+    EXPECT_EQ(std::ranges::count(events, EventKind::Impact, &MatchEvent::kind), 1);
+    EXPECT_EQ(std::ranges::count(events, EventKind::OrbDeflection, &MatchEvent::kind), 0);
+    EXPECT_EQ(match.phase, Phase::Playing);
+    EXPECT_EQ(match.last_ball_touch, 0);
+    EXPECT_EQ(match.jump_orbs.size(), 1u);
+}
+
+TEST(PowerShotCredit, EarlierOrbDoesNotCreditAPlayerBehindIt)
+{
+    auto match = make_match(Mode::OneVsOne);
+    match.players[0] = {{13,66}, {}, {5,7}};
+    match.ball = {{35,71}, {-720,0}, {4,4}};
+    match.straight_power_shot = true;
+    match.jump_orbs.push_back({{16,71}, Side::Left});
+    const auto events = step(match, {});
+    EXPECT_EQ(std::ranges::count(events, EventKind::OrbDeflection, &MatchEvent::kind), 1);
+    EXPECT_EQ(std::ranges::count(events, EventKind::Impact, &MatchEvent::kind), 0);
+    EXPECT_FALSE(match.last_ball_touch);
+    EXPECT_GT(match.ball.velocity.x, 0);
+}
+
+TEST(PowerShot, OrbOnlyDeflectsAfterRelease)
+{
+    auto match = make_match(Mode::OneVsOne);
+    match.power_aim = PowerAim{0, false};
+    match.ball = {{132,90}, {}, {4,4}};
+    match.jump_orbs.push_back({{150,90}, Side::Left});
+    step(match, {});
+    ASSERT_TRUE(match.power_aim);
+    ASSERT_EQ(match.jump_orbs.size(), 1u);
+    const auto events = step(match, power(0, {PowerEdge::Press, PowerEdge::Release}));
+    EXPECT_FALSE(match.power_aim);
+    EXPECT_EQ(std::ranges::count(events, EventKind::OrbDeflection, &MatchEvent::kind), 1);
+    EXPECT_EQ(match.last_ball_touch, 0);
+    EXPECT_LT(match.ball.velocity.x, 0);
+}
+
 TEST(PowerShotCredit, TeammateOwnGoalsAndUntouchedGoalsDoNotContinueStreak)
 {
     auto match = make_match(Mode::TwoVsTwo);

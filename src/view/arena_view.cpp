@@ -174,6 +174,54 @@ ArenaView::ArenaView(SDL_Renderer& renderer, const std::filesystem::path& assets
 
 ArenaView::~ArenaView() = default;
 
+std::vector<QuipBubble> layout_quips(const ArenaFrame& frame)
+{
+    std::vector<QuipBubble> bubbles;
+    constexpr int margin = 4;
+    for (int seat = 0; seat < frame.seat_count; ++seat) {
+        auto remaining = frame.quips[seat];
+        if (remaining.empty()) continue;
+        const auto& p = frame.seats[seat];
+        const int mouth_x = std::clamp(static_cast<int>(p.x) + (p.left ? -5 : 5), margin, arena::width-5);
+        const int mouth_y = std::clamp(static_cast<int>(p.y)-21, margin, arena::height-5);
+        constexpr std::size_t preferred_columns = 22;
+        std::vector<std::string_view> lines;
+        std::size_t columns = 0;
+        while (!remaining.empty()) {
+            auto count = remaining.size();
+            if (count > preferred_columns) {
+                count = remaining.rfind(' ', preferred_columns);
+                if (count == std::string_view::npos || count == 0) count = preferred_columns;
+            }
+            lines.push_back(remaining.substr(0, count));
+            columns = std::max(columns, count);
+            remaining.remove_prefix(count);
+            if (remaining.starts_with(' ')) remaining.remove_prefix(1);
+        }
+        const int height = 12 + (static_cast<int>(lines.size())-1)*7;
+        const int width = static_cast<int>(columns)*4 + 7;
+        const auto place_x = [&](bool left) {
+            return std::clamp(left ? mouth_x-width-5 : mouth_x+5, margin, arena::width-width-margin);
+        };
+        int x = place_x(p.left);
+        int y = mouth_y >= height+12 ? mouth_y-height-7 : mouth_y+9;
+        // At most one teammate has already spoken. Try the other side, then stack at an edge.
+        if (!bubbles.empty()) {
+            const auto& a = bubbles.front();
+            const auto overlaps_x = [&](int left) { return left < a.x+a.width && a.x < left+width; };
+            if (overlaps_x(x) && y < a.y+a.height && a.y < y+height) {
+                if (!overlaps_x(place_x(!p.left))) x = place_x(!p.left);
+                else {
+                    const int above = a.y-height-margin, below = a.y+a.height+margin;
+                    y = below+height <= arena::height-margin && (mouth_y >= a.y || above < margin) ? below : above;
+                }
+            }
+        }
+        bubbles.push_back({seat, mouth_x, mouth_y, x, y, width, height, std::move(lines)});
+    }
+    return bubbles;
+}
+
 void ArenaView::draw_frame(const ArenaFrame& frame)
 {
     auto* r = &impl_->renderer;
@@ -235,7 +283,7 @@ void ArenaView::draw_frame(const ArenaFrame& frame)
         const float opacity = std::clamp(1.f - circle.age/jump_circle_lifetime, 0.f, 1.f);
         if (opacity == 0) continue;
         const SDL_Color color = circle.right_team ? green : purple;
-        constexpr int diameter = 22;
+        constexpr int diameter = jump_orb_diameter;
         effect(impl_->jump_circle.get(), {color.r, color.g, color.b, static_cast<Uint8>(255*opacity)},
                static_cast<int>(circle.x) - diameter/2, static_cast<int>(circle.y) - diameter/2, diameter, diameter);
     }
@@ -322,34 +370,24 @@ void ArenaView::draw_frame(const ArenaFrame& frame)
         fill({0,0,0,245}, x-2, y-2, 15, 9);
         hud_text(x, y, std::to_string(aim.seconds_left) + "s", flame_tip);
     }
-    if (frame.quip) {
-        const Quip quip = *frame.quip;
-        const SeatPose p = frame.seats[quip.seat];
+    const auto bubbles = layout_quips(frame);
+    // Draw both tails behind the panels so neither can strike through the other line.
+    for (const auto& b : bubbles) {
+        const auto& p = frame.seats[b.seat];
         const int direction = p.left ? -1 : 1;
-        const int mouth_x = std::clamp(static_cast<int>(p.x) + direction*5, 4, arena::width-5);
-        const int mouth_y = std::clamp(static_cast<int>(p.y)-21, 4, arena::height-5);
-        constexpr std::size_t preferred_columns = 22;
-        std::array<std::string_view, 2> lines{quip.text, {}};
-        if (quip.text.size() > preferred_columns) {
-            if (const auto split = quip.text.rfind(' ', preferred_columns); split != std::string_view::npos)
-                lines = {quip.text.substr(0, split), quip.text.substr(split + 1)};
-        }
-        const int height = lines[1].empty() ? 12 : 19;
-        const int width = static_cast<int>(std::max(lines[0].size(), lines[1].size()))*4 + 7;
-        const int x = std::clamp(p.left ? mouth_x-width-5 : mouth_x+5, 4, arena::width-width-4);
-        const bool above = mouth_y >= height+12;
-        const int y = above ? mouth_y-height-7 : mouth_y+9;
-        const int tail_x = std::clamp(mouth_x + direction*5, x+3, x+width-4);
-        const int tail_y = above ? y+height-1 : y;
+        const int tail_x = std::clamp(b.mouth_x + direction*5, b.x+3, b.x+b.width-4);
+        const int tail_y = std::clamp(b.mouth_y, b.y, b.y+b.height-1);
         const SDL_Color team = p.right_team ? green : purple;
         SDL_SetRenderDrawColor(r, team.r, team.g, team.b, 255);
-        SDL_RenderDrawLine(r, mouth_x, mouth_y, tail_x, tail_y);
-        SDL_RenderDrawLine(r, mouth_x, mouth_y, tail_x+direction, tail_y);
-        fill(team, x, y, width, height);
-        fill({18,16,22,255}, x+1, y+1, width-2, height-2);
-        int baseline = y+4;
-        for (const auto line : lines) {
-            hud_text(x+4, baseline, line, white);
+        SDL_RenderDrawLine(r, b.mouth_x, b.mouth_y, tail_x, tail_y);
+        SDL_RenderDrawLine(r, b.mouth_x, b.mouth_y, tail_x+direction, tail_y);
+    }
+    for (const auto& b : bubbles) {
+        fill(frame.seats[b.seat].right_team ? green : purple, b.x, b.y, b.width, b.height);
+        fill({18,16,22,255}, b.x+1, b.y+1, b.width-2, b.height-2);
+        int baseline = b.y+4;
+        for (const auto line : b.lines) {
+            hud_text(b.x+4, baseline, line, white);
             baseline += 7;
         }
     }

@@ -5,6 +5,7 @@
 #include "platform/input.hpp"
 
 struct SDL_Renderer;
+struct SDL_Window;
 
 namespace Hazel { class Layer; }
 
@@ -31,10 +32,14 @@ struct Rect {
 };
 
 Rect fit_viewport(Size drawable, Size arena);
+Rect fullscreen_viewport(Size desktop, AspectRatio aspect, Size scene);
+bool is_borderless(SDL_Window& window);
+bool toggle_borderless(SDL_Window& window);
+using WindowInputSink = std::function<void(LocalInputEvent, SDL_Window&)>;
 void check_window_icon(const std::filesystem::path& icon_path);
 int run_game(Hazel::Layer& layer, Size window_size, const std::filesystem::path& icon_path,
              const std::function<bool(SDL_Renderer&, Size)>& draw,
-             const std::function<void()>& release, const InputSink& input = {},
+             const std::function<void()>& release, const WindowInputSink& input = {},
              const std::function<Size()>& preferred_size = {});
 
 }

@@ -4,6 +4,7 @@
 #include "match/match_clock.hpp"
 #include "view/arena_view.hpp"
 #include "app/double_tap.hpp"
+#include "app/goal_quips.hpp"
 #include "app/controller_settings.hpp"
 #include "audio/cues.hpp"
 #include <functional>
@@ -23,7 +24,7 @@ public:
     ArenaFrame frame() const;
     std::optional<SetupFrame> setup_frame() const;
     std::optional<ControllerSettingsFrame> controller_settings_frame() const;
-    void on_input(LocalInputEvent event);
+    void on_input(LocalInputEvent event, const std::function<void()>& toggle_display = {});
     AspectRatio aspect_ratio() const { return aspect_; }
     double title_elapsed_ms() const { return title_elapsed_ms_; }
 
@@ -43,6 +44,7 @@ private:
     Roster roster_{Character::Layne, Character::Scott, Character::Kurt, Character::Chris};
     std::mt19937 quote_rng_{std::random_device{}()};
     std::optional<GoalQuote> quote_;
+    GoalQuips quips_;
     MatchClock clock_;
     std::array<std::array<bool, 2>, 4> direction_{};
     std::array<bool, 4> jumps_{};
@@ -52,7 +54,6 @@ private:
     std::array<DoubleTap, 4> down_taps_{};
     std::array<std::vector<PowerEdge>, 4> power_edges_;
     float animation_time_{};
-    std::vector<JumpCircle> jump_circles_;
 };
 
 }

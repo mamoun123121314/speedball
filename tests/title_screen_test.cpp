@@ -42,7 +42,7 @@ TEST(TitleScreen, DrawsNativeArtAndBottomPromptInsideFourByThreeBars)
         SDL_CreateSoftwareRenderer(surface.get()), SDL_DestroyRenderer);
     ASSERT_TRUE(renderer) << SDL_GetError();
     TitleScreen view(*renderer, SPEEDBALL_TEST_TITLE);
-    view.draw(output, 350, Mode::OneVsOne);
+    view.draw(fit_viewport(output, {320,180}), 350, Mode::OneVsOne, false);
     const auto read = [&](SDL_Rect rect) {
         std::vector<std::uint8_t> pixels(rect.w * rect.h * 4);
         EXPECT_EQ(SDL_RenderReadPixels(renderer.get(), &rect, SDL_PIXELFORMAT_RGBA32, pixels.data(), rect.w * 4), 0);

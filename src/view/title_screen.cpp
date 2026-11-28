@@ -98,10 +98,10 @@ TitleScreen::TitleScreen(SDL_Renderer& renderer, const std::filesystem::path& ro
 
 TitleScreen::~TitleScreen() = default;
 
-void TitleScreen::draw(Size output, double elapsed_ms, Mode mode)
+void TitleScreen::draw(Rect fit, double elapsed_ms, Mode mode, bool borderless)
 {
     constexpr Size ui{320, 180};
-    const auto fit = fit_viewport(output, impl_->animation.size);
+
     SDL_Rect destination{fit.x, fit.y, fit.width, fit.height};
     auto* renderer = &impl_->renderer;
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
@@ -121,6 +121,7 @@ void TitleScreen::draw(Size output, double elapsed_ms, Mode mode)
     text(232, 168, mode == Mode::TwoVsTwo ? "[2v2]" : "2v2", mode == Mode::TwoVsTwo ? selected : dim, 1.7f);
     text(255, 170, ">", white);
     text(273, 170, "D-pad", dim);
+    text(160, 168, borderless ? "B/Q: BORDERLESS FULLSCREEN" : "B/Q: WINDOWED", selected);
     text(160, 174, "[press start / enter]", white);
     text(36, 175, "F1/TOP: PADS", white);
 }

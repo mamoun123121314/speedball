@@ -1,6 +1,6 @@
 #pragma once
 
-#include "match/arena.hpp"
+#include "match/match.hpp"
 #include <array>
 #include <filesystem>
 #include <memory>
@@ -26,11 +26,10 @@ struct SeatPose {
     int player_number{};
 };
 
-inline constexpr float jump_circle_lifetime = 1.75f;
+inline constexpr float jump_circle_lifetime = static_cast<float>(jump_orb_lifetime_ticks * tick_seconds);
 
 struct JumpCircle { float x, y, age; bool right_team; };
 
-struct Quip { int seat; std::string_view text; };
 
 struct PowerAimView { int seat; float dx, dy; int seconds_left; };
 
@@ -48,11 +47,18 @@ struct ArenaFrame {
     float banner_drip{-1};
     bool death_quote{};
     bool rose{};
-    std::optional<Quip> quip;
+    std::array<std::string_view, 4> quips{};
     std::array<bool, 4> heat_ready{};
     std::array<int, 4> fire_seconds{};
     std::optional<PowerAimView> power_aim;
 };
+
+struct QuipBubble {
+    int seat, mouth_x, mouth_y;
+    int x, y, width, height;
+    std::vector<std::string_view> lines;
+};
+std::vector<QuipBubble> layout_quips(const ArenaFrame& frame);
 
 class ArenaView {
 public:

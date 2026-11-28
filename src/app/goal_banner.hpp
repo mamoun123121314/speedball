@@ -12,6 +12,7 @@ enum class Character { Layne, Scott, Kurt, Chris };
 using Roster = std::array<Character, 4>;
 inline constexpr std::array<std::string_view, 4> character_names{"Layne", "Scott", "Kurt", "Chris"};
 
+
 struct GoalQuote {
     std::string_view text;
     bool rose{};

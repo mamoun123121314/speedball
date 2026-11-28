@@ -69,11 +69,15 @@ int run_benchmark(const std::filesystem::path& assets, AspectRatio aspect, bool 
     samples.reserve(10000);
     Size last_output{};
     const int status = run_game(layer, window_size_for(aspect), assets.parent_path() / "icon.png", [&](SDL_Renderer& renderer, Size output) {
+        const bool borderless = is_borderless(*SDL_RenderGetWindow(&renderer));
+        constexpr Size scene_size{arena::width, arena::height};
+        const Rect fit = borderless ? fullscreen_viewport(output, game_layer.aspect_ratio(), scene_size)
+                                    : fit_viewport(output, scene_size);
         const auto setup = timed ? std::nullopt : game_layer.setup_frame();
         const auto settings = timed ? std::nullopt : game_layer.controller_settings_frame();
         if (!settings && setup && setup->title) {
             if (!title_view) title_view = std::make_unique<TitleScreen>(renderer, assets.parent_path() / "title-screen");
-            title_view->draw(output, game_layer.title_elapsed_ms(), setup->mode);
+            title_view->draw(fit, game_layer.title_elapsed_ms(), setup->mode, borderless);
             SDL_RenderPresent(&renderer);
             return true;
         }
@@ -113,7 +117,7 @@ int run_benchmark(const std::filesystem::path& assets, AspectRatio aspect, bool 
             throw std::runtime_error(SDL_GetError());
         SDL_SetRenderDrawColor(&renderer, 0, 0, 0, 255);
         SDL_RenderClear(&renderer);
-        const Rect fit = fit_viewport(output, {arena::width, arena::height});
+
         const SDL_Rect dest{fit.x, fit.y, fit.width, fit.height};
         SDL_RenderCopy(&renderer, scene.get(), nullptr, &dest);
         SDL_RenderPresent(&renderer);
@@ -125,7 +129,11 @@ int run_benchmark(const std::filesystem::path& assets, AspectRatio aspect, bool 
         completed = timed && elapsed >= 65;
         return !completed;
     }, [&] { audio.reset(); settings_view.reset(); title_view.reset(); arena_scene.reset(); setup_scene.reset(); view.reset(); },
-       timed ? InputSink{} : InputSink{[&](LocalInputEvent event) { game_layer.on_input(event); }},
+       timed ? WindowInputSink{} : WindowInputSink{[&](LocalInputEvent event, SDL_Window& window) {
+                  game_layer.on_input(event, [&] {
+                      if (!toggle_borderless(window)) std::cerr << "Cannot change display mode: " << SDL_GetError() << '\n';
+                  });
+              }},
        [&] { return window_size_for(game_layer.aspect_ratio()); });
     if (timed && !samples.empty()) {
         std::cout << (completed ? "complete " : "partial ");
