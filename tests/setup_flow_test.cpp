@@ -7,6 +7,15 @@ namespace {
 constexpr InputId keys{InputKind::Keyboard, 0};
 constexpr InputId pad(int id) { return {InputKind::Controller, id}; }
 
+void lock_votes(GameLayer& game, std::initializer_list<InputId> inputs)
+{
+    ASSERT_TRUE(game.setup_frame());
+    ASSERT_TRUE(game.setup_frame()->voting);
+    for (auto input : inputs) game.on_input({input, LocalButton::Confirm});
+    ASSERT_TRUE(game.setup_frame()->winner);
+    game.OnUpdate(1.f);
+}
+
 TEST(SetupFlow, StartOpensLobbyWithoutJoiningAndBackRestartsTitleClock)
 {
     GameLayer game;
@@ -43,8 +52,12 @@ TEST(SetupFlow, ExplicitStartPacksSelectedTeamCharacterAndInput)
     ASSERT_TRUE(game.setup_frame());
     EXPECT_TRUE(game.setup_frame()->ready);
     press(keys, LocalButton::Start);
+    press(keys, LocalButton::Left);
+    press(pad(42), LocalButton::Left);
+    lock_votes(game, {keys,pad(42)});
     EXPECT_FALSE(game.setup_frame());
     const auto frame = game.frame();
+    EXPECT_EQ(frame.map, arena::MapId::Vertical);
     EXPECT_EQ(frame.seat_count, 2);
     EXPECT_EQ(frame.seats[0].player_number, 2);
     EXPECT_EQ(frame.seats[0].character, 1);
@@ -52,6 +65,41 @@ TEST(SetupFlow, ExplicitStartPacksSelectedTeamCharacterAndInput)
     EXPECT_EQ(frame.seats[1].player_number, 1);
     EXPECT_EQ(frame.seats[1].character, 2);
     EXPECT_TRUE(frame.seats[1].right_team);
+}
+
+TEST(SetupFlow, DisconnectDuringRevealCancelsKickoffAndRestartsVoting)
+{
+    GameLayer game;
+    const auto input = [&](InputId id, LocalButton b) {game.on_input({id,b});};
+    for (int i=0;i<4;++i) input(keys,LocalButton::Confirm);
+    input(pad(1),LocalButton::Confirm);
+    input(pad(1),LocalButton::Right);
+    input(pad(1),LocalButton::Confirm);
+    input(pad(1),LocalButton::Confirm);
+    input(keys,LocalButton::Start);
+    input(keys,LocalButton::Left);
+    input(keys,LocalButton::Confirm);
+    input(keys,LocalButton::Back);
+    input(pad(1),LocalButton::Confirm);
+    EXPECT_FALSE(game.setup_frame()->winner);
+    input(keys,LocalButton::Confirm);
+    ASSERT_TRUE(game.setup_frame()->winner);
+    input(pad(1),LocalButton::Disconnected);
+    game.OnUpdate(1.5f);
+    ASSERT_TRUE(game.setup_frame());
+    EXPECT_FALSE(game.setup_frame()->voting);
+    input(pad(2),LocalButton::Confirm);
+    input(pad(2),LocalButton::Right);
+    input(pad(2),LocalButton::Confirm);
+    input(pad(2),LocalButton::Confirm);
+    input(keys,LocalButton::Start);
+    const auto frame = game.setup_frame();
+    ASSERT_TRUE(frame->voting);
+    ASSERT_EQ(frame->votes.size(),2u);
+    for (const auto& marker : frame->votes) {
+        EXPECT_EQ(marker.map,arena::MapId::Default);
+        EXPECT_FALSE(marker.locked);
+    }
 }
 
 TEST(JumpCircles, EachJumpLeavesAnIndependentStationaryEffect)
@@ -65,6 +113,7 @@ TEST(JumpCircles, EachJumpLeavesAnIndependentStationaryEffect)
     press(other, LocalButton::Confirm);
     press(other, LocalButton::Confirm);
     press(keys, LocalButton::Start);
+    lock_votes(game, {keys,other});
     ASSERT_FALSE(game.setup_frame());
 
     const Hazel::Timestep frame_time(.125f);
@@ -101,6 +150,7 @@ TEST(SetupFlow, PauseCyclesAspectWithoutResumingOrMovingPlayers)
     press(other, LocalButton::Confirm);
     press(other, LocalButton::Confirm);
     press(keys, LocalButton::Start);
+    lock_votes(game, {keys,other});
     ASSERT_FALSE(game.setup_frame());
     EXPECT_EQ(game.aspect_ratio(), AspectRatio::FourByThree);
     press(keys, LocalButton::Start);
@@ -137,6 +187,7 @@ TEST(SetupFlow, OnlyTwoDistinctSameDirectionPressesDash)
         press(other, LocalButton::Confirm);
         press(other, LocalButton::Confirm);
         press(keys, LocalButton::Start);
+        lock_votes(game, {keys,other});
         const float before = game.frame().seats[0].x;
         press(keys, first);
         if (release) game.on_input({keys, first, false});
@@ -161,6 +212,7 @@ TEST(SetupFlow, DisconnectWaitsForExplicitUnassignedReplacementAndResume)
     press(q, LocalButton::Confirm);
     press(q, LocalButton::Confirm);
     press(p, LocalButton::Start);
+    lock_votes(game, {p,q});
     ASSERT_FALSE(game.setup_frame());
     press(p, LocalButton::Right);
     press(p, LocalButton::Disconnected);
@@ -191,6 +243,7 @@ TEST(SetupFlow, TwoVersusTwoVacanciesAreRefilledByPlayerNumber)
         press(pad(i), LocalButton::Confirm);
     }
     press(pad(1), LocalButton::Start);
+    lock_votes(game, {pad(1),pad(2),pad(3),pad(4)});
     ASSERT_FALSE(game.setup_frame());
     EXPECT_EQ(game.frame().seat_count, 4);
     EXPECT_EQ(game.frame().seats[0].player_number, 2);

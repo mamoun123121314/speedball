@@ -8,6 +8,7 @@
 #include <SDL.h>
 
 #include <cmath>
+#include <numbers>
 #include <stdexcept>
 #include <string_view>
 #include <algorithm>
@@ -19,6 +20,71 @@ namespace {
 using Texture = std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)>;
 constexpr SDL_Color purple{191, 84, 255, 255}, green{80, 255, 124, 255}, white{229, 230, 234, 255};
 constexpr std::size_t kurt = static_cast<std::size_t>(Character::Kurt);
+
+void draw_layout(SDL_Renderer* r, const arena::Layout& layout, Rect bounds, bool grass)
+{
+    const auto x = [&](float v){ return bounds.x + static_cast<int>(std::lround(v * bounds.width / arena::width)); };
+    const auto y = [&](float v){ return bounds.y + static_cast<int>(std::lround((arena::height-v) * bounds.height / arena::height)); };
+    const auto line = [&](float ax,float ay,float bx,float by, SDL_Color color) {
+        SDL_SetRenderDrawColor(r,color.r,color.g,color.b,color.a);
+        SDL_RenderDrawLine(r,x(ax),y(ay),x(bx),y(by));
+    };
+    const auto turf = [&](float low,float high,float height) {
+        if (grass) for (int i=2; low+i<high; i+=3) line(low+i,height+1,low+i,height+1+i%2,white);
+    };
+    for (auto edge : {arena::Edge::Left,arena::Edge::Right,arena::Edge::Floor,arena::Edge::Ceiling}) {
+        const bool h = arena::horizontal(edge);
+        const float plane = arena::boundary(edge);
+        const float low = h ? arena::field.left : arena::field.bottom;
+        const float high = h ? arena::field.right : arena::field.top;
+        std::vector<std::pair<float,float>> holes;
+        for (const auto& lane : layout.warps) if (lane.floor_ceiling == h) holes.emplace_back(lane.low,lane.high);
+        for (const auto& goal : layout.goals)
+            if (goal.edge == edge && goal.plane == plane) holes.emplace_back(goal.low,goal.high);
+        for (const auto& c : layout.corners) {
+            if (h && c.cy+c.radius*c.sy == plane) {
+                const float end = c.cx+c.radius*c.sx;
+                holes.emplace_back(std::min(c.cx,end),std::max(c.cx,end));
+            } else if (!h && c.cx+c.radius*c.sx == plane) {
+                const float end = c.cy+c.radius*c.sy;
+                holes.emplace_back(std::min(c.cy,end),std::max(c.cy,end));
+            }
+        }
+        std::ranges::sort(holes);
+        const auto wall = [&](float a,float b) {
+            if (a >= b) return;
+            if (h) line(a,plane,b,plane,white); else line(plane,a,plane,b,white);
+            if (edge == arena::Edge::Floor) turf(a,b,plane);
+        };
+        float cursor = low;
+        for (auto [a,b] : holes) { wall(cursor,a); cursor = std::max(cursor,b); }
+        wall(cursor,high);
+    }
+    for (const auto& c : layout.corners) {
+        float px = c.cx+c.radius*c.sx, py = c.cy;
+        for (int i=1;i<=12;++i) {
+            const float angle = i*std::numbers::pi_v<float>/24;
+            const float nx = c.cx+c.radius*c.sx*std::cos(angle), ny = c.cy+c.radius*c.sy*std::sin(angle);
+            line(px,py,nx,ny,white);
+            px=nx; py=ny;
+        }
+    }
+    for (const auto& b : layout.solids) {
+        SDL_SetRenderDrawColor(r,white.r,white.g,white.b,white.a);
+        SDL_Rect rect{x(b.left), y(b.top), std::max(1,x(b.right)-x(b.left)),std::max(1,y(b.bottom)-y(b.top))};
+        SDL_RenderDrawRect(r,&rect);
+        if (b.right-b.left > b.top-b.bottom) turf(b.left,b.right,b.top);
+    }
+    for (const auto& g : layout.goals) {
+        const auto color = g.green ? green : purple;
+        for (int i=0;i<2;++i) {
+            const float plane = g.plane + (g.edge == arena::Edge::Right || g.edge == arena::Edge::Ceiling ? -i : i);
+            if (arena::horizontal(g.edge)) line(g.low,plane,g.high,plane,color);
+            else line(plane,g.low,plane,g.high,color);
+        }
+    }
+}
+
 }
 
 struct ArenaView::Impl {
@@ -127,38 +193,14 @@ void ArenaView::draw_frame(const ArenaFrame& frame)
         impl_->font.draw(x, y, text, ink);
     };
     constexpr SDL_Color ember{255, 104, 44, 255}, flame_tip{255, 218, 101, 255}, gray{110,110,110,255};
-    for (int x : {-5, 268}) {
-        for (int i = 0; i < 4; ++i)
-            effect(impl_->smoke.get(), {255, 255, 255, 170}, x + (i % 2) * 6, 65 + i * 8, 56, 70);
+    const auto& layout = arena::layout(frame.map);
+    for (const auto& cloud : layout.clouds) {
+        const int w = static_cast<int>(cloud.right-cloud.left), h = static_cast<int>(cloud.top-cloud.bottom);
+        for (int i=0;i<4;++i)
+            effect(impl_->smoke.get(), {255,255,255,170}, static_cast<int>(cloud.left)-w/3+(i%2)*6,
+                   arena::height-static_cast<int>(cloud.top)-3+i*h/10, w*3/2,h*9/10);
     }
-    constexpr int left = static_cast<int>(arena::field.left), right = static_cast<int>(arena::field.right);
-    constexpr int top = arena::height - static_cast<int>(arena::field.top);
-    constexpr int bottom = arena::height - static_cast<int>(arena::field.bottom);
-    constexpr int portal_left = static_cast<int>(arena::portal_left), portal_right = static_cast<int>(arena::portal_right);
-    constexpr int goal_top = arena::height - static_cast<int>(arena::goal_top);
-    constexpr int goal_bottom = arena::height - static_cast<int>(arena::goal_bottom);
-    for (int y : {top, bottom}) {
-        fill(white, left, y, portal_left - left, 1);
-        fill(white, portal_right, y, right - portal_right + 1, 1);
-    }
-    for (int x : {left, right}) {
-        fill(white, x, top, 1, goal_top - top);
-        fill(white, x, goal_bottom, 1, bottom - goal_bottom);
-        fill(x == left ? green : purple, x, goal_top, 2, goal_bottom - goal_top);
-    }
-    const auto grass = [&](int x, int y, int width) {
-        for (int i = 2; i < width; i += 3)
-            fill(white, x + i, y - 1 - i % 2, 1, 1 + i % 2);
-    };
-    for (const auto& platform : arena::platforms) {
-        const SDL_Rect p{static_cast<int>(platform.left), arena::height - static_cast<int>(platform.top),
-                         static_cast<int>(platform.right - platform.left), static_cast<int>(platform.top - platform.bottom)};
-        SDL_SetRenderDrawColor(r, white.r, white.g, white.b, white.a);
-        SDL_RenderDrawRect(r, &p);
-        grass(p.x, p.y, p.w);
-    }
-    grass(left, bottom, portal_left - left);
-    grass(portal_right, bottom, right - portal_right);
+    draw_layout(r,layout,{0,0,arena::width,arena::height},true);
     for (int team = 0; team < 2; ++team) {
         const int x = team == 0 ? 13 : 301;
         const SDL_Color color = team == 0 ? purple : green;
@@ -385,6 +427,28 @@ void ArenaView::draw_setup(const SetupFrame& frame)
     const auto text = [&](int x, int y, int scale, std::string_view label, SDL_Color ink) {
         impl_->font.draw(x, y, label, ink, scale, scale);
     };
+    if (frame.voting) {
+        text(6,3,2,frame.winner ? "MAP SELECTED" : "VOTE FOR A MAP",white);
+        for (int i=0;i<arena::map_count;++i) {
+            const auto id = static_cast<arena::MapId>(i);
+            const auto& layout = arena::layout(id);
+            const int x=5+(i%3)*104, y=20+(i/3)*71;
+            fill({x,y,101,68},panel);
+            fill({x,y,101,1},frame.winner == id ? green : muted);
+            text(x+3,y+3,1,layout.name,white);
+            draw_layout(r,layout,{x+3,y+9,95,47},false);
+            int marker=0;
+            for (const auto& vote : frame.votes) if (vote.map == id) {
+                const auto color = vote.team == Side::Right ? green : purple;
+                const int bx=x+3+marker++*24;
+                fill({bx,y+56,21,vote.locked ? 10 : 1},color);
+                text(bx+3,y+58,1,"P"+std::to_string(vote.player),vote.locked ? black : color);
+            }
+        }
+        if (frame.winner) text(6,166,2,arena::layout(*frame.winner).name,green);
+        else text(6,166,1,"LEFT / RIGHT: MAP    CONFIRM: LOCK    BACK: UNLOCK",white);
+        return;
+    }
     text(8, 3, 2, "CHOOSE CHARACTER", white);
     text(284, 3, 2, frame.mode == Mode::OneVsOne ? "1v1" : "2v2", muted);
     for (std::size_t i = 0; i < frame.cards.size(); ++i) {
@@ -416,7 +480,7 @@ void ArenaView::draw_setup(const SetupFrame& frame)
     }
     for (int i = 0; i < 4; ++i)
         text(6 + i % 2 * 157, 162 + i / 2 * 6, 1, frame.seat_status[i], white);
-    if (frame.ready) text(249, 168, 1, "START MATCH", green);
+    if (frame.ready) text(249, 168, 1, "MAP VOTE", green);
     text(6, 174, 1, "WASD SPACE Q E / ARROWS ENTER BKSP RSHIFT / DPAD A B START", muted);
     if (frame.ready) text(247, 174, 1, "E/RSHIFT/START", green);
 }

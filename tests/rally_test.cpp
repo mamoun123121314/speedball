@@ -119,8 +119,8 @@ TEST(Rally, EveryThirdConsecutiveHitShowsAQuipForThatSeat)
     EXPECT_EQ(match.hit_streak.quip_ticks, quip_duration_ticks);
     set_paused(match, false);
     match.ball = make_match(Mode::OneVsOne).ball;
-    constexpr int three_seconds = 3 * 60;
-    for (int i = 0; i < three_seconds - 1; ++i) step(match, {});
+    constexpr int one_and_a_half_seconds = static_cast<int>(1.5 / tick_seconds);
+    for (int i = 0; i < one_and_a_half_seconds - 1; ++i) step(match, {});
     EXPECT_EQ(match.hit_streak.quip_ticks, 1);
     step(match, {});
     EXPECT_EQ(match.hit_streak.quip_ticks, 0);

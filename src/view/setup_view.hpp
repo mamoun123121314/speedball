@@ -20,7 +20,11 @@ struct SetupCard {
     std::array<SetupBadge, 4> badges;
     int badge_count{};
 };
+struct MapMarker { int player; arena::MapId map; Side team; bool locked; };
 struct SetupFrame {
+    bool voting{};
+    std::optional<arena::MapId> winner;
+    std::vector<MapMarker> votes;
     bool title{}, ready{};
     Mode mode{};
     std::array<SetupCard, 4> cards;

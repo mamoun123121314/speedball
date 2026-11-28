@@ -23,7 +23,7 @@ void GameLayer::clear_inputs()
 
 void GameLayer::start_match()
 {
-    match_ = make_match(lineup_->mode);
+    match_ = make_match(lineup_->mode, lineup_->map);
     vacant_ = {};
     clock_ = {};
     quote_.reset();
@@ -68,7 +68,13 @@ void GameLayer::on_input(LocalInputEvent event)
         default: break;
         }
         const bool was_title = lobby_.title;
-        if (action && (lineup_ = handle_menu(lobby_, event.input, *action))) start_match();
+        if (action) {
+            if (auto selected = handle_menu(lobby_, event.input, *action)) {
+                pending_ = selected;
+                reveal_remaining_ = 1.f;
+            }
+            if (!lobby_.winner) pending_.reset();
+        }
         if (!was_title && lobby_.title) title_elapsed_ms_ = 0;
         return;
     }
@@ -102,6 +108,8 @@ void GameLayer::on_input(LocalInputEvent event)
                 else slot.locked = false;
             }
             lineup_.reset();
+            lobby_.voting = false;
+            lobby_.winner.reset();
             clear_inputs();
         }
         return;
@@ -154,6 +162,12 @@ void GameLayer::on_input(LocalInputEvent event)
 void GameLayer::OnUpdate(Hazel::Timestep elapsed)
 {
     if (!lineup_) {
+        if (pending_ && (reveal_remaining_ -= elapsed.GetSeconds()) <= 0) {
+            lineup_ = std::exchange(pending_, {});
+            start_match();
+            if (audio_) audio_(music_for(false, &match_), {});
+            return;
+        }
         if (lobby_.title) title_elapsed_ms_ += elapsed.GetSeconds() * 1000.0;
         if (audio_) audio_(music_for(lobby_.title, nullptr), {});
         return;
@@ -197,6 +211,7 @@ ArenaFrame GameLayer::frame() const
     ArenaFrame result{};
     const Match& previous = clock_.previous ? *clock_.previous : match_;
     const float blend = std::clamp(static_cast<float>(clock_.remainder / tick_seconds), 0.f, 1.f);
+    result.map = match_.map;
     result.seat_count = match_.seat_count;
     result.time = animation_time_;
     result.meters = match_.segments;

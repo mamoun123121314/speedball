@@ -13,6 +13,15 @@ SetupFrame make_setup_frame(const LobbyState& lobby)
     frame.title = lobby.title;
     frame.mode = lobby.mode;
     frame.ready = ready(lobby);
+    frame.voting = lobby.voting;
+    frame.winner = lobby.winner;
+    if (frame.voting) {
+        for (int i = 0; i < 4; ++i) {
+            const auto& seat = lobby.seats[i];
+            if (seat.input && seat.team) frame.votes.push_back({i+1,seat.vote,*seat.team,seat.vote_locked});
+        }
+        return frame;
+    }
     for (int i = 0; i < 4; ++i) {
         const int x = 5 + i % 2 * 157, y = 17 + i / 2 * 73;
         auto& card = frame.cards[i];

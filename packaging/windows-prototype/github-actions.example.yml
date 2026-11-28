@@ -1,0 +1,83 @@
+# Not enabled. Review and copy to .github/workflows/ after a successful KVM run.
+name: Windows installer prototype
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing trusted release tag containing the prototype scripts
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install build tools and package game
+        shell: pwsh
+        env:
+          SPEEDBALL_TAG: ${{ inputs.tag }}
+        run: |
+          python -m pip install 'conan>=2,<3'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          choco install nsis -y --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          conan profile detect
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./packaging/windows-prototype/build-installer.ps1 -Tag $env:SPEEDBALL_TAG
+      - uses: actions/upload-artifact@v4
+        with:
+          name: speedball-windows-x64
+          path: |
+            dist/*/Speedball-*-windows-x64.exe
+            dist/*/Speedball-*-windows-x64.exe.sha256
+          if-no-files-found: error
+
+  smoke:
+    needs: build
+    runs-on: [self-hosted, linux, x64, speedball-kvm]
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ["10", "11"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: speedball-windows-x64
+          path: build/windows-candidate
+      - name: Verify and test installer
+        shell: bash
+        env:
+          WINDOWS_VERSION: ${{ matrix.version }}
+        run: |
+          shopt -s nullglob
+          installers=(build/windows-candidate/*/Speedball-*-windows-x64.exe)
+          if (( ${#installers[@]} != 1 )); then
+            echo 'Expected one Windows installer.' >&2
+            exit 1
+          fi
+          installer=${installers[0]}
+          (cd -- "$(dirname -- "$installer")" && sha256sum --check "$(basename -- "$installer").sha256")
+          bash packaging/windows-prototype/run-smoke.sh "$installer" "$WINDOWS_VERSION"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-${{ matrix.version }}-smoke-logs
+          path: |
+            build/windows-smoke.*/docker.log
+            build/windows-smoke.*/results/

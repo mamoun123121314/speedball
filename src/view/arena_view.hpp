@@ -1,5 +1,6 @@
 #pragma once
 
+#include "match/arena.hpp"
 #include <array>
 #include <filesystem>
 #include <memory>
@@ -34,6 +35,7 @@ struct Quip { int seat; std::string_view text; };
 struct PowerAimView { int seat; float dx, dy; int seconds_left; };
 
 struct ArenaFrame {
+    arena::MapId map{};
     std::array<SeatPose, 4> seats;
     float ball_x{}, ball_y{};
     std::array<int, 2> meters{3, 3};

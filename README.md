@@ -2,33 +2,82 @@
 
 A local shared-screen 2D arcade game in development. Choose 1v1 or 2v2 on the animated title screen, then press Start or Enter to open the shared lobby and choose a team and character.
 
-## Build locally
+## Installation
 
-Install a C++23 toolchain, CMake 3.23+, Conan 2, Git, and a Make-compatible build environment. The checked-in `dev` preset uses Unix Makefiles.
+### Installer packages
 
-If `extern/Hazel` is missing, fetch the pinned engine checkout (its nested submodules are not needed for the runtime subset):
+Local macOS and Linux `beta.1` test snapshots, when present, are in `release/beta.1/` with installation notes and `SHA256SUMS`. That directory is Git-ignored, so a fresh clone does not include the installers. These snapshots are not a tagged release. A [Windows x64 packaging and smoke-test prototype](packaging/windows-prototype/README.md) is available for compatible build and test hosts but has not produced a verified Windows installer. See the [installer design](docs/superpowers/specs/2026-11-28-installers-design.md) for the planned tagged releases.
+
+Choose the artifact that matches your platform:
+
+| Platform | Package | How to install |
+| --- | --- | --- |
+| Windows 10 or later, x64 | `.exe` | Run the installer, then launch Speedball from the Start menu. |
+| macOS 15+, Apple Silicon | `.dmg` or `.pkg` | Drag `Speedball.app` from the disk image into Applications, or open the `.pkg` in Installer. Launch from Applications or pin it to the Dock. |
+| Debian-based Linux, amd64 or arm64 | `.deb` | Run `sudo apt install ./<package>.deb` (use arm64 for 64-bit Raspberry Pi OS). |
+| RHEL-based Linux, x86_64 | `.rpm` | Run `sudo dnf install ./<package>.rpm`. |
+
+### Install a local build
+
+After [building from source](#build-from-source), stage an install without administrator privileges:
 
 ```sh
-git clone https://github.com/TheCherno/Hazel.git extern/Hazel
-git -C extern/Hazel checkout --detach 1feb70572fa87fa1c4ba784a2cfeada5b4a500db
+cmake --install build/dev --prefix "$PWD/build/local-install"
 ```
 
-Then run:
+On macOS, open `build/local-install/Speedball.app`. On Linux, run `build/local-install/bin/speedball`. This stages files; it does not register a system-wide desktop entry or produce a release package.
+
+## Build from source
+
+Install a C++23 toolchain, CMake 3.23+, Conan 2, Git, and Make. The checked-in `dev` preset uses Unix Makefiles. From the repository root, initialize the pinned Hazel submodule; its nested submodules are not needed for the runtime subset:
 
 ```sh
-conan profile detect
+git submodule update --init extern/Hazel
+```
+
+Run `conan profile detect` once if you do not already have a Conan profile, then configure and build:
+
+```sh
 conan install . -of build/deps -s build_type=Release -s compiler.cppstd=23 --build=missing
 cmake --preset dev
 cmake --build --preset dev
-ctest --preset dev --output-on-failure
-./build_and_run.sh
 ```
 
-Run `conan profile detect` only if you do not already have a Conan profile. After configuring once, run `./build_and_run.sh` to rebuild and launch Speedball. It opens a separate process when Python 3 is available and runs in the foreground otherwise. The script forwards game arguments, for example `./build_and_run.sh --aspect=4:3`. On macOS, you can also open `build/dev/Speedball.app` directly. Launch the game in a graphical session with an accelerated SDL renderer. Speedball starts in 4:3 by default. Use `--aspect=16:9` to start in widescreen, or press Left/Right in the pause menu to switch between 4:3 and 16:9 without restarting the match. See [Pi performance](docs/pi-performance.md) for the separate scripted four-player benchmark and hardware checklist.
+### Run a development build
+
+After configuring, run `./build_and_run.sh` to rebuild and launch. It opens a separate process when Python 3 is available and runs in the foreground otherwise. On macOS, you can also open `build/dev/Speedball.app` directly. Use a graphical session with an accelerated SDL renderer.
+
+Speedball starts in 4:3. Run `./build_and_run.sh --aspect=16:9` to start in widescreen, or press Left/Right in the pause menu to switch aspect ratios without restarting the match.
+
+### Build release installers (planned)
+
+The planned workflow builds from an exact Git tag and collects packages in `dist/<tag>/`. Linux packages and the Windows cross-build will use Docker Compose; the macOS package will use Apple’s tools on a Mac. Docker Desktop’s Linux daemon cannot run a macOS build container. See the [installer design](docs/superpowers/specs/2026-11-28-installers-design.md) for the full matrix. The [Windows prototype](packaging/windows-prototype/README.md) instead builds and packages natively with MSVC and NSIS; the all-platform release workflow is not implemented yet.
+
+## Testing
+
+### Automated tests
+
+Build with `BUILD_TESTING` enabled (the default), then run CTest:
+
+```sh
+ctest --preset dev --output-on-failure
+ctest --preset dev --output-on-failure -R 'ArenaMaps|Lobby|SetupFlow'
+ctest --preset dev --output-on-failure -R '^Assets\.InstalledFromOtherCwd$'
+```
+
+The first command runs the full GoogleTest and CTest suite; the others select the arena/lobby tests and the installed-assets smoke test. The smoke test stages an install and runs `--check-assets` from outside the installed application directory. The virtual-controller tests check input handling without physical controllers; they do not replace testing Bluetooth hardware.
+
+### Manual and installer testing
+
+Use the demo to play 1v1 and 2v2, test keyboard and controller inputs, vote for a map, and switch between 4:3 and 16:9 from the pause menu. For performance on real Raspberry Pi hardware, follow the [Pi benchmark and live-match checklist](docs/pi-performance.md).
+
+The [Windows installer smoke prototype](packaging/windows-prototype/README.md#test-on-a-clean-windows-guest) uses `dockurr/windows` on an x86_64 Linux host with KVM to check install, assets, and uninstall. It cannot run on Docker Desktop for macOS and is not wired into GitHub Actions yet.
+
+When release installers are available, test them on a clean target system. Install through the platform’s normal installer, launch from the app menu, verify sprites and audio, and check that uninstall removes the installed files on Windows and Linux. A build or a package inspection alone does not prove the game launches on the target OS.
 
 ## Audio
 
-The supplied title track loops on the title screen. The game-over track plays once when the final banner appears. Jumps, player–ball impacts and deaths use the approved WAVs. The supplied *Meteora* 8-bit edit loops in the character-select lobby. At kickoff, gameplay switches to a shuffle of every MP3 in `soundtrack/music`. Each track gets one turn per cycle; the next cycle uses a different order. Pausing suspends the current track, and your place in the shuffle carries through rematches until you quit the app. Gameplay tracks use fixed, per-track gains based on measured integrated loudness (−24 LUFS target, −4 dBTP music peak ceiling). This evens out perceived volume without modifying the MP3s, compressing their dynamics, or changing the system volume. If there is no audio device, the game can still run silently.
+The supplied title track loops on the title screen. The game-over track plays once when the final banner appears. Jumps, player–ball impacts and deaths use the approved WAVs. The supplied *Meteora* 8-bit edit loops through character selection and map voting. At kickoff, gameplay switches to a shuffle of every MP3 in `soundtrack/music`. Each track gets one turn per cycle; the next cycle uses a different order. Pausing suspends the current track, and your place in the shuffle carries through rematches until you quit the app. Gameplay tracks use fixed, per-track gains based on measured integrated loudness (−24 LUFS target, −4 dBTP music peak ceiling). This evens out perceived volume without modifying the MP3s, compressing their dynamics, or changing the system volume. If there is no audio device, the game can still run silently.
 
 After adding or replacing soundtrack MP3s, regenerate the shipped measurements with `python3 soundtrack/measure_loudness.py` (requires FFmpeg only for this step).
 
@@ -40,9 +89,9 @@ After adding or replacing soundtrack MP3s, regenerate the shipped measurements w
 | Keyboard layout 2 | Arrow keys | Enter | Backspace | Right Shift |
 | Controller | D-pad / left stick | South button (A on Xbox) | East button (B on Xbox) | Start |
 
-Each player joins with their own input. Choose Purple or Green, then lock a character. Duplicate picks are allowed. Once both teams are full and locked, press **Start** separately to kick off. A 2v2 match needs at least two controllers if both keyboard layouts are used.
+Each player joins with their own input. Choose Purple or Green, then lock a character. Duplicate picks are allowed. Once both teams are full and locked, press **Start** to open the map vote. Each player starts on Default. Browse the six arena previews with Left/Right, Confirm to lock a vote, or Back to unlock it before everyone confirms. The map with the most votes wins; ties are drawn randomly among the tied leaders. A 2v2 match needs at least two controllers if both keyboard layouts are used.
 
-In a match, move with A / D, Left / Right, or the controller D-pad / left stick. Jump with W, Up, or the controller south button. Double-tap S, Down, or controller down in midair to dive. Double-tap either horizontal direction to dash on the ground or in midair. Dash sideways into a resting ball to pop it straight up by about one and a half character heights. Escape or your Start binding toggles pause. If a controller is removed, use Confirm on an unassigned input to fill the named seat, then Start to resume. After three goals, Confirm plays a rematch with the same lineup; Back returns to the lobby.
+In a match, move with A / D, Left / Right, or the controller D-pad / left stick. Jump with W, Up, or the controller south button. Double-tap S, Down, or controller down in midair to dive. Double-tap either horizontal direction to dash on the ground or in midair. Dash sideways into a resting ball to pop it straight up by about one and a half character heights. Escape or your Start binding toggles pause. If a controller is removed, use Confirm on an unassigned input to fill the named seat, then Start to resume. After three goals, Confirm plays a rematch with the same lineup and map; Back returns to the lobby.
 
 See the [design](docs/superpowers/specs/2026-11-27-speedball-design.md) and [implementation plan](docs/superpowers/plans/2026-11-27-speedball.md).
 

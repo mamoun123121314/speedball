@@ -1,0 +1,28 @@
+# Prototype: dedicated x86_64 Linux host with KVM. Use run-smoke.sh to create isolated mounts.
+services:
+  windows:
+    image: dockurr/windows:6.06@sha256:16fd7c39a3e48bb946d29c59dc6015942e5b900a1fa5d7e5552053bfc48ee2ea
+    platform: linux/amd64
+    environment:
+      VERSION: ${SPEEDBALL_WINDOWS_VERSION:-11}
+      CPU_CORES: "4"
+      RAM_SIZE: "6G"
+      DISK_SIZE: "64G"
+    devices:
+      - /dev/kvm
+      - /dev/net/tun
+    cap_add:
+      - NET_ADMIN
+    volumes:
+      - windows-disk:/storage
+      - type: bind
+        source: ${SPEEDBALL_SMOKE_OEM:?use run-smoke.sh}
+        target: /oem
+        read_only: true
+      - type: bind
+        source: ${SPEEDBALL_SMOKE_RESULTS:?use run-smoke.sh}
+        target: /shared
+    stop_grace_period: 2m
+
+volumes:
+  windows-disk:

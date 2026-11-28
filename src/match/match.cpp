@@ -25,7 +25,7 @@ constexpr int dash_pop_ticks = 9;
 constexpr float dash_pop_height = 1.5f * 25.f;
 
 enum class Boundary { Solid, SideWall, Portal, Goal };
-struct Hit { float time{2}; Vec2 normal{}; Boundary boundary{}; };
+struct Hit { float time{2}; Vec2 normal{}; Boundary boundary{}; Side defending{}; };
 
 Hit sweep_box(Vec2 start, Vec2 delta, arena::Box b)
 {
@@ -49,7 +49,21 @@ Hit sweep_box(Vec2 start, Vec2 delta, arena::Box b)
                                          : Vec2{0, delta.y > 0 ? -1.f : 1.f}};
 }
 
-bool advance(Body& body, float rate, int seat, TickEvents& events, BallMomentum* momentum = nullptr,
+// Sweep the outward AABB corner against the playable side of a quarter circle.
+Hit sweep_corner(Vec2 p, Vec2 d, Vec2 half, const arena::Corner& c)
+{
+    const Vec2 q{p.x + c.sx*half.x - c.cx, p.y + c.sy*half.y - c.cy};
+    const float a = dot(d,d), b = dot(q,d);
+    const float discriminant = b*b - a*(dot(q,q) - c.radius*c.radius);
+    if (a == 0 || discriminant < 0) return {};
+    const float t = (-b + std::sqrt(discriminant))/a;
+    if (t < -slop || t > 1) return {};
+    const Vec2 at = q + d*t;
+    if (at.x*c.sx < 0 || at.y*c.sy < 0 || dot(at,d) <= 0) return {};
+    return {std::max(0.f,t), at*(-1.f/c.radius)};
+}
+
+bool advance(const arena::Layout& layout, Body& body, float rate, int seat, TickEvents& events, BallMomentum* momentum = nullptr,
              bool* straight_shot = nullptr, float* goal_fraction = nullptr)
 {
     const bool ball = momentum != nullptr;
@@ -66,20 +80,38 @@ bool advance(Body& body, float rate, int seat, TickEvents& events, BallMomentum*
             if (t >= hit.time) return;
             const Vec2 edge = p + d*t;
             Boundary boundary = horizontal ? Boundary::Solid : Boundary::SideWall;
-            if (horizontal && edge.x - body.half.x >= arena::portal_left && edge.x + body.half.x <= arena::portal_right)
-                boundary = Boundary::Portal;
-            if (!horizontal && ball && edge.y - body.half.y >= arena::goal_bottom && edge.y + body.half.y <= arena::goal_top)
-                boundary = Boundary::Goal;
+            const float offset = horizontal ? edge.x : edge.y;
+            const float radius = horizontal ? body.half.x : body.half.y;
+            for (const auto& lane : layout.warps)
+                if (lane.floor_ceiling == horizontal && offset-radius >= lane.low && offset+radius <= lane.high)
+                    boundary = Boundary::Portal;
             hit = {t, normal, boundary};
         };
         check_wall(p.x - body.half.x - arena::field.left, -d.x, {1,0}, false);
         check_wall(arena::field.right - p.x - body.half.x, d.x, {-1,0}, false);
         check_wall(p.y - body.half.y - arena::field.bottom, -d.y, {0,1}, true);
         check_wall(arena::field.top - p.y - body.half.y, d.y, {0,-1}, true);
-        for (const auto& b : arena::platforms) {
+        if (ball) for (const auto& mouth : layout.goals) {
+            using enum arena::Edge;
+            const bool horizontal = arena::horizontal(mouth.edge);
+            const float sign = mouth.edge == Left || mouth.edge == Floor ? 1.f : -1.f;
+            const float travel = -sign * (horizontal ? d.y : d.x);
+            const float distance = sign * ((horizontal ? p.y : p.x) - mouth.plane) - (horizontal ? body.half.y : body.half.x);
+            if (travel <= 0 || distance < -slop || distance > travel) continue;
+            const float t = std::max(0.f, distance / travel);
+            const Vec2 at = p + d*t;
+            const float offset = horizontal ? at.x : at.y, radius = horizontal ? body.half.x : body.half.y;
+            if (t <= hit.time && offset-radius >= mouth.low && offset+radius <= mouth.high)
+                hit = {t, {}, Boundary::Goal, mouth.defending_right ? Side::Right : Side::Left};
+        }
+        for (const auto& b : layout.solids) {
             const auto platform = sweep_box(p, d, {b.left-body.half.x, b.right+body.half.x,
                                                    b.bottom-body.half.y, b.top+body.half.y});
             if (platform.time < hit.time) hit = platform;
+        }
+        for (const auto& corner : layout.corners) {
+            const Hit bank = sweep_corner(p,d,body.half,corner);
+            if (bank.time < hit.time) hit = bank;
         }
         if (hit.time > 1) {
             body.position = p+d;
@@ -88,11 +120,13 @@ bool advance(Body& body, float rate, int seat, TickEvents& events, BallMomentum*
         body.position = p + d*hit.time;
         remaining *= 1-hit.time;
         if (hit.boundary == Boundary::Portal) {
-            body.position.y = hit.normal.y > 0 ? arena::field.top-body.half.y-slop : arena::field.bottom+body.half.y+slop;
+            if (hit.normal.x != 0)
+                body.position.x = hit.normal.x > 0 ? arena::field.right-body.half.x-slop : arena::field.left+body.half.x+slop;
+            else body.position.y = hit.normal.y > 0 ? arena::field.top-body.half.y-slop : arena::field.bottom+body.half.y+slop;
             events.push_back({EventKind::Wrap, seat, {}, body.position});
             wrapped = true;
         } else if (hit.boundary == Boundary::Goal) {
-            events.push_back({EventKind::GoalCrossing, seat, hit.normal.x > 0 ? Side::Left : Side::Right, body.position});
+            events.push_back({EventKind::GoalCrossing, seat, hit.defending, body.position});
             if (goal_fraction) *goal_fraction = std::clamp(1.f - remaining / static_cast<float>(tick_seconds * rate), 0.f, 1.f);
             return wrapped;
         } else {
@@ -119,21 +153,21 @@ bool advance(Body& body, float rate, int seat, TickEvents& events, BallMomentum*
     return wrapped;
 }
 
-float player_rate(Vec2 p)
+float player_rate(const arena::Layout& layout, Vec2 p)
 {
-    for (const auto& b : arena::smog)
+    for (const auto& b : layout.clouds)
         if (p.x >= b.left && p.x <= b.right && p.y >= b.bottom && p.y <= b.top) return .25f;
     return 1;
 }
 
-Vec2 held_ball_position(const Body& ball, const Body& owner, bool left)
+Vec2 held_ball_position(const arena::Layout& layout, const Body& ball, const Body& owner, bool left)
 {
     const float direction = left ? -1.f : 1.f;
     const Vec2 target{owner.position.x + direction * (player_ball_half.x + ball.half.x + 1.f), owner.position.y};
     if (target.x - ball.half.x <= arena::field.left || target.x + ball.half.x >= arena::field.right ||
         target.y - ball.half.y <= arena::field.bottom || target.y + ball.half.y >= arena::field.top)
         return ball.position;
-    for (const auto& p : arena::platforms) {
+    for (const auto& p : layout.solids) {
         const arena::Box solid{p.left-ball.half.x, p.right+ball.half.x, p.bottom-ball.half.y, p.top+ball.half.y};
         if ((target.x >= solid.left && target.x <= solid.right && target.y >= solid.bottom && target.y <= solid.top) ||
             sweep_box(ball.position, target-ball.position, solid).time <= 1)
@@ -144,28 +178,29 @@ Vec2 held_ball_position(const Body& ball, const Body& owner, bool left)
 
 }
 
-Match make_match(Mode mode)
+Match make_match(Mode mode, arena::MapId map)
 {
     Match match{};
+    match.map = map;
+    const auto& layout = arena::layout(map);
     match.mode = mode;
     match.seat_count = mode == Mode::OneVsOne ? 2 : 4;
     for (int i = 0; i < match.seat_count; ++i) {
         const bool right = i >= match.seat_count / 2;
-        const float x = (i % (match.seat_count / 2)) * 23.f;
-        match.players[i] = {{right ? 250.f-x : 70.f+x, arena::field.bottom+7}, {}, {5,7}, true};
+        const float x = i % (match.seat_count / 2) ? layout.spawn_inner : layout.spawn_outer;
+        match.players[i] = {{right ? 320.f-x : x, arena::field.bottom+7}, {}, {5,7}, true};
         match.teams[i] = right ? Side::Right : Side::Left;
         match.facing_left[i] = right;
     }
-    const auto& platform = arena::platforms.front();
     constexpr float ball_radius = 4.f;
-    match.ball = {{(platform.left + platform.right) / 2, platform.top + ball_radius},
+    match.ball = {{layout.kickoff_x, layout.support_y + ball_radius},
                   {}, {ball_radius, ball_radius}, true};
     return match;
 }
 
 void reset_match(Match& match)
 {
-    match = make_match(match.mode);
+    match = make_match(match.mode, match.map);
 }
 
 void set_paused(Match& match, bool paused)
@@ -212,6 +247,7 @@ TickEvents step(Match& match, const std::array<SeatAction, 4>& actions)
         }
         return events;
     }
+    const auto& layout = arena::layout(match.map);
     auto& ball = match.ball;
     for (int i = 0; i < match.seat_count; ++i) {
         if (match.burn_ticks[i] > 0) --match.burn_ticks[i];
@@ -268,8 +304,8 @@ TickEvents step(Match& match, const std::array<SeatAction, 4>& actions)
             events.push_back({EventKind::Jump, i, {}, p.position});
         }
         start[i] = p.position;
-        rate[i] = player_rate(p.position);
-        discontinuous[i] = advance(p, rate[i], i, events);
+        rate[i] = player_rate(layout, p.position);
+        discontinuous[i] = advance(layout, p, rate[i], i, events);
     }
 
     if (match.power_aim) {
@@ -289,7 +325,7 @@ TickEvents step(Match& match, const std::array<SeatAction, 4>& actions)
     }
     const Vec2 ball_start = ball.position;
     float goal_fraction = 1.f;
-    const bool wrapped_ball = advance(ball, 1, -1, events, &match.ball_momentum, &match.straight_power_shot, &goal_fraction);
+    const bool wrapped_ball = advance(layout, ball, 1, -1, events, &match.ball_momentum, &match.straight_power_shot, &goal_fraction);
     const bool goal = !events.empty() && events.back().kind == EventKind::GoalCrossing;
     const auto player_at_ball_end = [&](int seat) {
         const Vec2 end = match.players[seat].position;
@@ -317,7 +353,7 @@ TickEvents step(Match& match, const std::array<SeatAction, 4>& actions)
         if (goal) events.pop_back();
         auto& owner = match.players[catcher];
         const bool left = match.facing_left[catcher];
-        ball.position = held_ball_position(ball, owner, left);
+        ball.position = held_ball_position(layout, ball, owner, left);
         ball.velocity = {};
         ball.grounded = false;
         owner.velocity = {};

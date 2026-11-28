@@ -159,6 +159,8 @@ TEST_F(VirtualController, FourPadsStartTwoVsTwo)
     ASSERT_TRUE(setup);
     ASSERT_TRUE(setup->ready);
     tap(host, SDL_CONTROLLER_BUTTON_START);
+    for (int pad : pad_for_player) tap(pad, SDL_CONTROLLER_BUTTON_A);
+    game.OnUpdate(1.f);
     ASSERT_FALSE(game.setup_frame());
 
     const auto lineup = game.frame();

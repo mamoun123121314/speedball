@@ -7,6 +7,23 @@ namespace {
 constexpr InputId keys{InputKind::Keyboard, 0}, arrows{InputKind::Keyboard, 1};
 constexpr InputId pad(int id) { return {InputKind::Controller, id}; }
 
+TEST(Lobby, TiesIncludeOnlyLeadersAndPluralityNeedsNoRunoff)
+{
+    using enum arena::MapId;
+    LobbyState lobby;
+    for (int i=0;i<4;++i) {
+        auto& seat = lobby.seats[i]; seat.input = pad(i); seat.vote_locked = true;
+        seat.vote = static_cast<arena::MapId>(i+1);
+    }
+    EXPECT_EQ(vote_leaders(lobby),(std::vector{Open,ThreePlatforms,FourPlatforms,FivePlatforms}));
+    lobby.seats[3].vote = Open;
+    EXPECT_EQ(vote_leaders(lobby),std::vector{Open});
+    lobby.seats[2].vote = ThreePlatforms;
+    EXPECT_EQ(vote_leaders(lobby),(std::vector{Open,ThreePlatforms}));
+    lobby.seats[2].input.reset(); lobby.seats[3].vote_locked = false;
+    EXPECT_EQ(vote_leaders(lobby),(std::vector{Open,ThreePlatforms}));
+}
+
 TEST(Lobby, TitleModeCyclesInEitherDirection)
 {
     LobbyState lobby;
@@ -38,8 +55,13 @@ TEST(Lobby, RequiresExplicitBalancedAndLockedLineup)
     EXPECT_FALSE(handle_menu(lobby, arrows, MenuAction::Confirm));
     EXPECT_TRUE(ready(lobby));
     EXPECT_FALSE(handle_menu(lobby, pad(1), MenuAction::Start));
-    const auto lineup = handle_menu(lobby, arrows, MenuAction::Start);
+    ASSERT_FALSE(handle_menu(lobby, arrows, MenuAction::Start));
+    handle_menu(lobby, keys, MenuAction::Right);
+    handle_menu(lobby, arrows, MenuAction::Right);
+    EXPECT_FALSE(handle_menu(lobby, keys, MenuAction::Confirm));
+    const auto lineup = handle_menu(lobby, arrows, MenuAction::Confirm);
     ASSERT_TRUE(lineup);
+    EXPECT_EQ(lineup->map, arena::MapId::Open);
     EXPECT_EQ(lineup->seats[0].character, lineup->seats[1].character);
     EXPECT_EQ(lineup->seats[1].team, Side::Right);
 }
@@ -61,7 +83,9 @@ TEST(Lobby, SupportsMixedTwoVersusTwoAndKeepsSeatNumbers)
             handle_menu(lobby, input, MenuAction::Confirm);
         }
         ASSERT_TRUE(ready(lobby));
-        const auto lineup = handle_menu(lobby, inputs[0], MenuAction::Start);
+        EXPECT_FALSE(handle_menu(lobby, inputs[0], MenuAction::Start));
+        std::optional<Lineup> lineup;
+        for (auto input : inputs) lineup = handle_menu(lobby, input, MenuAction::Confirm);
         ASSERT_TRUE(lineup);
         EXPECT_EQ(lineup->seats[0].player, 2);
         EXPECT_EQ(lineup->seats[2].player, 1);

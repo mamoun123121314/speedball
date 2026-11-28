@@ -7,6 +7,93 @@
 
 namespace speedball {
 namespace {
+TEST(ArenaMaps, KickoffsStayAtRestOnEveryMap)
+{
+    for (int i = 0; i < arena::map_count; ++i) {
+        auto m = make_match(Mode::TwoVsTwo, static_cast<arena::MapId>(i));
+        const auto p = m.ball.position;
+        for (int tick = 0; tick < 120; ++tick) step(m, {});
+        EXPECT_NEAR(p.x, m.ball.position.x, .01f);
+        EXPECT_NEAR(p.y, m.ball.position.y, .01f);
+        reset_match(m);
+        EXPECT_EQ(static_cast<int>(m.map), i);
+    }
+}
+
+TEST(ArenaMaps, EveryGoalChargesOnlyItsDefendingTeam)
+{
+    for (int i=0;i<arena::map_count;++i) {
+        const auto id = static_cast<arena::MapId>(i);
+        for (const auto& mouth : arena::layout(id).goals) {
+            SCOPED_TRACE(i);
+            auto m = make_match(Mode::OneVsOne,id);
+            m.players[0].position = {55,105}; m.players[1].position = {265,105};
+            const bool horizontal = arena::horizontal(mouth.edge);
+            const float sign = mouth.edge == arena::Edge::Left || mouth.edge == arena::Edge::Floor ? 1.f : -1.f;
+            const float at = mouth.plane+sign*8, middle = (mouth.low+mouth.high)/2;
+            m.ball.position = horizontal ? Vec2{middle,at} : Vec2{at,middle};
+            m.ball.velocity = horizontal ? Vec2{0,-sign*600} : Vec2{-sign*600,0};
+            const auto events = step(m,{});
+            EXPECT_EQ(std::ranges::count(events,EventKind::GoalCrossing,&MatchEvent::kind),1);
+            EXPECT_EQ(m.segments[mouth.defending_right],2);
+            EXPECT_EQ(m.segments[!mouth.defending_right],3);
+        }
+    }
+}
+
+TEST(ArenaMaps, EveryLaneTransportsBallAndPlayerBothWays)
+{
+    for (int i=0;i<arena::map_count;++i) {
+        const auto id = static_cast<arena::MapId>(i);
+        for (const auto lane : arena::layout(id).warps) for (bool forward : {false,true}) for (bool player : {false,true}) {
+            auto m = make_match(Mode::OneVsOne,id);
+            auto& body = player ? m.players[0] : m.ball;
+            const bool h = lane.floor_ceiling;
+            const float low = h ? arena::field.bottom : arena::field.left, high = h ? arena::field.top : arena::field.right;
+            const float extent = h ? body.half.y : body.half.x;
+            const float at = forward ? high-extent-.1f : low+extent+.1f;
+            const float offset = (lane.low+lane.high)/2, speed = forward ? 180 : -180;
+            body.position = h ? Vec2{offset,at} : Vec2{at,offset};
+            body.velocity = h ? Vec2{0,speed} : Vec2{speed,0};
+            const auto events = step(m,{});
+            EXPECT_EQ(std::ranges::count(events,EventKind::Wrap,&MatchEvent::kind),1);
+            EXPECT_LT(std::abs((h ? body.position.y : body.position.x) - (forward ? low : high)),extent+4);
+            EXPECT_NEAR(h ? body.position.x : body.position.y,offset,.2f);
+        }
+    }
+}
+
+TEST(ArenaMaps, OpenCornerBanksTheBallInsteadOfHittingASquareWall)
+{
+    auto m = make_match(Mode::OneVsOne,arena::MapId::Open);
+    m.ball.position = {22,21};
+    m.ball.velocity = {-380,0};
+    step(m,{});
+    EXPECT_GT(m.ball.velocity.y,20.f);
+}
+
+TEST(ArenaMaps, SpecialGoalsBelongToTheirOwnColorAndRejectClippedShots)
+{
+    using enum arena::MapId;
+    EXPECT_TRUE(arena::layout(Open).solids.empty());
+    EXPECT_TRUE(arena::layout(Open).warps.empty());
+    EXPECT_EQ(arena::layout(FivePlatforms).warps.size(),2u);
+    EXPECT_EQ(arena::layout(Vertical).goals.size(),4u);
+    for (auto id : {Vertical,FivePlatforms}) for (const auto& goal : arena::layout(id).goals) {
+        EXPECT_EQ(goal.green,goal.defending_right);
+        for (float edge : {goal.low,goal.high}) {
+            auto m = make_match(Mode::OneVsOne,id);
+            const bool h = arena::horizontal(goal.edge);
+            const float sign = goal.edge == arena::Edge::Floor || goal.edge == arena::Edge::Left ? 1.f : -1.f;
+            const float pos = goal.plane + 6*sign;
+            m.ball.position = h ? Vec2{edge,pos} : Vec2{pos,edge};
+            m.ball.velocity = h ? Vec2{0,-sign*240} : Vec2{-sign*240,0};
+            step(m,{});
+            EXPECT_EQ(m.phase,Phase::Playing);
+        }
+    }
+}
+
 void shoot(Match& match, Side defending)
 {
     const bool left = defending == Side::Left;

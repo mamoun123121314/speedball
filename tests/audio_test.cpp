@@ -116,6 +116,12 @@ TEST(Audio, GameLayerOnlyPlaysJumpAfterAnAcceptedSimulationTick)
     game.on_input({second, LocalButton::Confirm});
     game.on_input({second, LocalButton::Confirm});
     game.on_input({first, LocalButton::Start});
+    ASSERT_TRUE(game.setup_frame());
+    game.OnUpdate(.1f);
+    EXPECT_EQ(track, Music::Lobby);
+    game.on_input({first, LocalButton::Confirm});
+    game.on_input({second, LocalButton::Confirm});
+    game.OnUpdate(1.f);
     ASSERT_FALSE(game.setup_frame());
     game.on_input({first, LocalButton::Up});
     game.OnUpdate(0);
