@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Speedball
+Comment=Local multiplayer arcade game
+Exec=speedball
+Icon=speedball
+Terminal=false
+Categories=Game;ArcadeGame;
+StartupWMClass=speedball

@@ -1,0 +1,6 @@
+{
+  "version": 3,
+  "configurePresets": [{"name": "dev", "generator": "Unix Makefiles", "binaryDir": "${sourceDir}/build/dev", "toolchainFile": "${sourceDir}/build/deps/conan_toolchain.cmake", "cacheVariables": {"CMAKE_BUILD_TYPE": "Release"}}],
+  "buildPresets": [{"name": "dev", "configurePreset": "dev"}],
+  "testPresets": [{"name": "dev", "configurePreset": "dev"}]
+}

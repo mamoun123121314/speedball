@@ -1,0 +1,53 @@
+RETRO CHARACTER ANIMATION PACK — 24-POSE EDITION
+
+Four characters, 24 poses each: 4 idle, 12 walking, 8 jump/landing.
+Both directions: 96 poses plus mirrored copies = 192 directional PNG frames.
+8 transparent PNG sheets, JSON metadata, individual frames and GIF previews.
+Original approved designs are also included as approved-static.png.
+
+IMPORT
+Sheet: 768 x 512 pixels. Grid: 6 columns x 4 rows.
+Cell: 128 x 128 pixels. No spacing or outer margin.
+Nearest/point filtering, lossless textures, no mipmaps.
+Anchor: (64,116) measured from top-left. Normalized: (0.5,0.90625).
+Bottom-origin normalized pivot: (0.5,0.09375).
+Use a stable physics collider separate from the pose silhouette.
+Left-facing frames are exact mirrors of right-facing frames, including handedness.
+
+FRAME ORDER (zero based; left to right, then top to bottom)
+0–3: idle_0 through idle_3
+4–15: walk_0 through walk_11
+16: anticipation / shallow bend
+17: crouch
+18: takeoff
+19: rise
+20: apex
+21: descent
+22: fall
+23: land
+
+PLAYBACK
+Idle: 140 ms per frame, loop (560 ms cycle).
+Walk: 50 ms per frame, loop (20 fps, 600 ms cycle).
+The previous 6-frame walk used 100 ms per frame; the new walk retains its
+600 ms cycle length with twice as many poses. Tune playback to travel speed.
+Jump: play anticipation/crouch/takeoff briefly, select rise/apex/descent/fall
+from vertical velocity, and play land on ground contact. Then return to idle/walk.
+Durations in JSON are starting points, not a replacement for physics state changes.
+GIFs show pose playback only; game physics supplies position, gravity and collisions.
+
+FILES
+<character>-right.png / -left.png: sprite sheets.
+Matching JSON: frame rectangles, durations, frameTags, pivot and animation mapping.
+frames/: individual transparent PNG frames.
+preview-idle.gif, preview-walk.gif, preview-jump.gif: 2x visual previews.
+approved-static.png: exported original approved character.
+JSON follows a common rectangle-atlas structure; animation/pivot fields are custom.
+Manual grid slicing works in engines without a matching JSON importer.
+
+NOTES
+New poses were generated using the built-in image tool, then sliced, aligned,
+palette-limited and mirrored with ImageMagick. There is minor frame-to-frame
+drawing variation; final movement tuning should happen in the target game.
+Dimensions, binary transparency, nonempty frames, frame/sheet correspondence,
+and exact directional mirrors were verified. No engine integration was tested.

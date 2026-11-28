@@ -1,0 +1,24 @@
+{
+  "status": "user-approved",
+  "integrationStatus": "integrated",
+  "events": {
+    "player_jump": {
+      "file": "player-jump.wav",
+      "sourceCandidate": "A",
+      "trigger": "accepted jump impulse, including midair chain-jumps",
+      "loop": false
+    },
+    "player_ball_hit": {
+      "file": "player-ball-hit.wav",
+      "sourceCandidate": "B",
+      "trigger": "new player-ball impact; suppress repeated persistent-contact triggers",
+      "loop": false
+    },
+    "player_death": {
+      "file": "player-death.wav",
+      "sourceCandidate": "B \u2014 death audition, synth-dissolve",
+      "trigger": "transition into player death/dissolve state; once per goal, shared for simultaneous defenders",
+      "loop": false
+    }
+  }
+}

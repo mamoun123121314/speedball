@@ -1,0 +1,125 @@
+#include "app/benchmark.hpp"
+#include "app/game_layer.hpp"
+#include "audio/playback.hpp"
+
+#include "Hazel/Core/Layer.h"
+#include "view/arena_view.hpp"
+#include "view/title_screen.hpp"
+#include "match/arena.hpp"
+
+#define SDL_MAIN_HANDLED
+#include <SDL.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <iostream>
+#include <stdexcept>
+#include <vector>
+
+namespace speedball {
+namespace {
+ArenaFrame scripted_frame(float time)
+{
+    ArenaFrame frame{};
+    frame.time = time;
+    const float cycle = std::fmod(time, 5.f);
+    for (int i = 0; i < 4; ++i) {
+        const float phase = time * (2.f + .09f * i) + i * 1.5f;
+        const float height = std::abs(std::sin(phase));
+        frame.seats[i] = {246 + 12.f * i + 10 * std::cos(phase),
+                          156 - (30.f + 10.f * i) * height,
+                          18 + static_cast<int>(height * 4), std::sin(phase) > 0, i >= 2, true, static_cast<std::size_t>(i)};
+        frame.rings.push_back({frame.seats[i].x, frame.seats[i].y, std::fmod(time + i * .13f, .6f), i >= 2});
+    }
+    frame.ball_x = 279 + 28 * std::sin(time * 4);
+    frame.ball_y = 110 + 19 * std::cos(time * 5);
+    if (cycle > 4.f) {
+        frame.meters[1] = 2;
+        frame.dissolve = cycle - 4.f;
+    }
+    return frame;
+}
+}
+
+int run_benchmark(const std::filesystem::path& assets, Size window, bool timed)
+{
+    using Clock = std::chrono::steady_clock;
+    Hazel::Layer benchmark_layer("Goal mouth");
+    std::unique_ptr<Playback> audio;
+    GameLayer game_layer([&](Music music, std::span<const Sound> sounds) {
+        if (!audio) audio = std::make_unique<Playback>(assets.parent_path() / "audio");
+        audio->update(music, sounds);
+    });
+    Hazel::Layer& layer = timed ? benchmark_layer : static_cast<Hazel::Layer&>(game_layer);
+    std::unique_ptr<ArenaView> view;
+    std::unique_ptr<TitleScreen> title_view;
+    const auto destroy = [](SDL_Texture* t) { if (t) SDL_DestroyTexture(t); };
+    std::unique_ptr<SDL_Texture, decltype(destroy)> arena_scene(nullptr, destroy), setup_scene(nullptr, destroy);
+    Clock::time_point start, last_present;
+    bool completed = false;
+    std::vector<double> samples;
+    samples.reserve(10000);
+    Size last_output{};
+    const int status = run_game(layer, window, assets.parent_path() / "icon.png", [&](SDL_Renderer& renderer, Size output) {
+        const auto setup = timed ? std::nullopt : game_layer.setup_frame();
+        if (setup && setup->title) {
+            if (!title_view) title_view = std::make_unique<TitleScreen>(renderer, assets.parent_path() / "title-screen");
+            title_view->draw(output, game_layer.title_elapsed_ms(), setup->mode);
+            SDL_RenderPresent(&renderer);
+            return true;
+        }
+        title_view.reset();
+        if (!view) {
+            view = std::make_unique<ArenaView>(renderer, assets);
+
+            SDL_RendererInfo info{};
+            SDL_GetRendererInfo(&renderer, &info);
+            std::cout << "renderer=" << (info.name ? info.name : "unknown") << '\n';
+            start = last_present = Clock::now();
+        }
+        // Keep drawing in arena units; the larger target samples twice the sprite detail on each axis.
+        const int scene_scale = setup ? 1 : arena_render_scale;
+        auto& scene = setup ? setup_scene : arena_scene;
+        if (!scene) {
+            scene.reset(SDL_CreateTexture(&renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_TARGET,
+                                          arena::width * scene_scale, arena::height * scene_scale));
+            if (!scene || SDL_SetTextureScaleMode(scene.get(), SDL_ScaleModeNearest) < 0)
+                throw std::runtime_error(SDL_GetError());
+        }
+        const auto before = Clock::now();
+        const float elapsed = std::chrono::duration<float>(before - start).count();
+        if (SDL_SetRenderTarget(&renderer, scene.get()) < 0 ||
+            SDL_RenderSetScale(&renderer, scene_scale, scene_scale) < 0)
+            throw std::runtime_error(SDL_GetError());
+        SDL_SetRenderDrawColor(&renderer, 0, 0, 0, 255);
+        SDL_RenderClear(&renderer);
+        if (timed) view->draw_frame(scripted_frame(elapsed));
+        else if (setup) view->draw_setup(*setup);
+        else view->draw_frame(game_layer.frame());
+        if (SDL_SetRenderTarget(&renderer, nullptr) < 0 || SDL_RenderSetScale(&renderer, 1, 1) < 0)
+            throw std::runtime_error(SDL_GetError());
+        SDL_SetRenderDrawColor(&renderer, 0, 0, 0, 255);
+        SDL_RenderClear(&renderer);
+        const Rect fit = fit_viewport(output, {arena::width, arena::height});
+        const SDL_Rect dest{fit.x, fit.y, fit.width, fit.height};
+        SDL_RenderCopy(&renderer, scene.get(), nullptr, &dest);
+        SDL_RenderPresent(&renderer);
+        last_output = output;
+        const auto presented = Clock::now();
+        if (timed && elapsed >= 5)
+            samples.push_back(std::chrono::duration<double, std::milli>(presented - last_present).count());
+        last_present = presented;
+        completed = timed && elapsed >= 65;
+        return !completed;
+    }, [&] { audio.reset(); title_view.reset(); arena_scene.reset(); setup_scene.reset(); view.reset(); },
+       timed ? InputSink{} : InputSink{[&](LocalInputEvent event) { game_layer.on_input(event); }});
+    if (timed && !samples.empty()) {
+        std::cout << (completed ? "complete " : "partial ");
+        std::ranges::sort(samples);
+        std::cout << "output=" << last_output.width << 'x' << last_output.height << " frames=" << samples.size()
+                  << " p95_ms=" << samples[(samples.size() * 95 - 1) / 100] << " worst_ms=" << samples.back() << '\n';
+    }
+    return status;
+}
+}

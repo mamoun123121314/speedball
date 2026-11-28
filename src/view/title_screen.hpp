@@ -1,0 +1,26 @@
+#pragma once
+
+#include "match/match.hpp"
+#include "platform/window.hpp"
+#include "view/png_image.hpp"
+
+namespace speedball {
+
+struct TitleFrame { std::filesystem::path filename; Rect atlas_rect; int duration_ms; };
+struct TitleAnimation { Size size; std::vector<TitleFrame> frames; int loop_ms; };
+TitleAnimation load_title_animation(const std::filesystem::path& root);
+PngImage load_title_fallback(const std::filesystem::path& root);
+std::size_t title_frame_at(const TitleAnimation& animation, double elapsed_ms);
+
+class TitleScreen {
+public:
+    TitleScreen(SDL_Renderer& renderer, const std::filesystem::path& root);
+    ~TitleScreen();
+    void draw(Size output, double elapsed_ms, Mode mode);
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+}

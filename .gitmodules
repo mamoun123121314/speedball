@@ -1,0 +1,3 @@
+[submodule "extern/Hazel"]
+	path = extern/Hazel
+	url = https://github.com/TheCherno/Hazel.git

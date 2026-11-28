@@ -1,0 +1,143 @@
+#include "app/game_layer.hpp"
+
+#include <gtest/gtest.h>
+
+namespace speedball {
+namespace {
+constexpr InputId keys{InputKind::Keyboard, 0};
+constexpr InputId pad(int id) { return {InputKind::Controller, id}; }
+
+TEST(SetupFlow, StartOpensLobbyWithoutJoiningAndBackRestartsTitleClock)
+{
+    GameLayer game;
+    game.OnUpdate(Hazel::Timestep(.4f));
+    EXPECT_NEAR(game.title_elapsed_ms(), 400, .001);
+    game.on_input({pad(3), LocalButton::Right});
+    game.on_input({pad(3), LocalButton::Start});
+    ASSERT_TRUE(game.setup_frame());
+    EXPECT_FALSE(game.setup_frame()->title);
+    EXPECT_EQ(game.setup_frame()->mode, Mode::TwoVsTwo);
+    EXPECT_EQ(game.setup_frame()->seat_status[0], "P1 PRESS CONFIRM TO JOIN");
+    game.on_input({pad(3), LocalButton::Back});
+    EXPECT_TRUE(game.setup_frame()->title);
+    EXPECT_DOUBLE_EQ(game.title_elapsed_ms(), 0);
+}
+
+TEST(SetupFlow, ExplicitStartPacksSelectedTeamCharacterAndInput)
+{
+    GameLayer game;
+    const auto press = [&](InputId input, LocalButton button) { game.on_input({input, button}); };
+    ASSERT_TRUE(game.setup_frame()->title);
+    press(keys, LocalButton::Confirm);
+    ASSERT_TRUE(game.setup_frame());
+    EXPECT_TRUE(game.setup_frame()->cards[0].badge_count == 0);
+    press(keys, LocalButton::Confirm);
+    press(keys, LocalButton::Right);
+    press(keys, LocalButton::Confirm);
+    press(keys, LocalButton::Down);
+    press(keys, LocalButton::Confirm); // P1 Green Kurt
+    press(pad(42), LocalButton::Confirm);
+    press(pad(42), LocalButton::Confirm);
+    press(pad(42), LocalButton::Right);
+    press(pad(42), LocalButton::Confirm); // P2 Purple Scott
+    ASSERT_TRUE(game.setup_frame());
+    EXPECT_TRUE(game.setup_frame()->ready);
+    press(keys, LocalButton::Start);
+    EXPECT_FALSE(game.setup_frame());
+    const auto frame = game.frame();
+    EXPECT_EQ(frame.seat_count, 2);
+    EXPECT_EQ(frame.seats[0].player_number, 2);
+    EXPECT_EQ(frame.seats[0].character, 1);
+    EXPECT_FALSE(frame.seats[0].right_team);
+    EXPECT_EQ(frame.seats[1].player_number, 1);
+    EXPECT_EQ(frame.seats[1].character, 2);
+    EXPECT_TRUE(frame.seats[1].right_team);
+}
+
+TEST(SetupFlow, OnlyTwoDistinctSameDirectionPressesDash)
+{
+    const auto distance = [](bool release, LocalButton first) {
+        GameLayer game;
+        const auto press = [&](InputId input, LocalButton button) { game.on_input({input, button}); };
+        const auto other = pad(42);
+        for (int i = 0; i < 4; ++i) press(keys, LocalButton::Confirm);
+        press(other, LocalButton::Confirm);
+        press(other, LocalButton::Right);
+        press(other, LocalButton::Confirm);
+        press(other, LocalButton::Confirm);
+        press(keys, LocalButton::Start);
+        const float before = game.frame().seats[0].x;
+        press(keys, first);
+        if (release) game.on_input({keys, first, false});
+        press(keys, LocalButton::Right);
+        game.OnUpdate(Hazel::Timestep(.04f));
+        return game.frame().seats[0].x - before;
+    };
+    EXPECT_GT(distance(true, LocalButton::Right), 3.f);
+    EXPECT_LT(distance(false, LocalButton::Right), 1.f);
+    EXPECT_LT(distance(true, LocalButton::Left), 1.f);
+}
+
+TEST(SetupFlow, DisconnectWaitsForExplicitUnassignedReplacementAndResume)
+{
+    GameLayer game;
+    const auto press = [&](InputId input, LocalButton button) { game.on_input({input, button}); };
+    const auto p = pad(8), q = pad(9), spare = pad(12);
+    press(p, LocalButton::Confirm);
+    for (int i = 0; i < 3; ++i) press(p, LocalButton::Confirm);
+    press(q, LocalButton::Confirm);
+    press(q, LocalButton::Right);
+    press(q, LocalButton::Confirm);
+    press(q, LocalButton::Confirm);
+    press(p, LocalButton::Start);
+    ASSERT_FALSE(game.setup_frame());
+    press(p, LocalButton::Right);
+    press(p, LocalButton::Disconnected);
+    EXPECT_NE(game.frame().banner.find("P1"), std::string::npos);
+    press(q, LocalButton::Confirm);
+    press(spare, LocalButton::Start);
+    EXPECT_NE(game.frame().banner.find("P1"), std::string::npos);
+    press(spare, LocalButton::Confirm);
+    EXPECT_NE(game.frame().banner.find("PAUSED"), std::string::npos);
+    press(spare, LocalButton::Start);
+    EXPECT_TRUE(game.frame().banner.empty());
+    const float x = game.frame().seats[0].x;
+    press(p, LocalButton::Right);
+    game.OnUpdate(Hazel::Timestep(.1f));
+    EXPECT_FLOAT_EQ(game.frame().seats[0].x, x);
+    EXPECT_EQ(game.frame().seats[0].player_number, 1);
+}
+TEST(SetupFlow, TwoVersusTwoVacanciesAreRefilledByPlayerNumber)
+{
+    GameLayer game;
+    const auto press = [&](InputId input, LocalButton button) { game.on_input({input, button}); };
+    press(pad(1), LocalButton::Right);
+    press(pad(1), LocalButton::Confirm);
+    for (int i = 1; i <= 4; ++i) {
+        press(pad(i), LocalButton::Confirm);
+        if (i % 2 == 1) press(pad(i), LocalButton::Right);
+        press(pad(i), LocalButton::Confirm);
+        press(pad(i), LocalButton::Confirm);
+    }
+    press(pad(1), LocalButton::Start);
+    ASSERT_FALSE(game.setup_frame());
+    EXPECT_EQ(game.frame().seat_count, 4);
+    EXPECT_EQ(game.frame().seats[0].player_number, 2);
+    EXPECT_EQ(game.frame().seats[2].player_number, 1);
+    press(pad(2), LocalButton::Disconnected);
+    press(pad(1), LocalButton::Disconnected);
+    EXPECT_TRUE(game.frame().banner.starts_with("P1"));
+    press(pad(5), LocalButton::Confirm);
+    EXPECT_TRUE(game.frame().banner.starts_with("P2"));
+    press(pad(6), LocalButton::Confirm);
+    EXPECT_TRUE(game.frame().banner.starts_with("PAUSED"));
+    press(pad(5), LocalButton::Start);
+    EXPECT_TRUE(game.frame().banner.empty());
+    const float before = game.frame().seats[2].x;
+    press(pad(5), LocalButton::Left);
+    game.OnUpdate(Hazel::Timestep(.1f));
+    EXPECT_LT(game.frame().seats[2].x, before);
+}
+
+}
+}

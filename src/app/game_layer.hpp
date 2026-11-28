@@ -1,0 +1,50 @@
+#pragma once
+
+#include "Hazel/Core/Layer.h"
+#include "match/match_clock.hpp"
+#include "view/arena_view.hpp"
+#include "app/double_tap.hpp"
+#include "audio/cues.hpp"
+#include <functional>
+#include <span>
+#include "view/setup_view.hpp"
+
+namespace speedball {
+
+using AudioSink = std::function<void(Music, std::span<const Sound>)>;
+
+class GameLayer final : public Hazel::Layer {
+public:
+    explicit GameLayer(AudioSink audio = {});
+    void OnEvent(Hazel::Event& event) override;
+    void OnUpdate(Hazel::Timestep elapsed) override;
+    ArenaFrame frame() const;
+    std::optional<SetupFrame> setup_frame() const;
+    void on_input(LocalInputEvent event);
+    double title_elapsed_ms() const { return title_elapsed_ms_; }
+
+private:
+    void start_match();
+    void clear_inputs();
+    AudioSink audio_;
+    LobbyState lobby_;
+    double title_elapsed_ms_{};
+    std::optional<Lineup> lineup_;
+    std::array<bool, 4> vacant_{};
+    Match match_{};
+    Roster roster_{Character::Layne, Character::Scott, Character::Kurt, Character::Chris};
+    std::mt19937 quote_rng_{std::random_device{}()};
+    std::optional<GoalQuote> quote_;
+    MatchClock clock_;
+    std::array<std::array<bool, 2>, 4> direction_{};
+    std::array<bool, 4> jumps_{};
+    std::array<bool, 4> dives_{};
+    std::array<int, 4> dashes_{};
+    std::array<std::array<DoubleTap, 2>, 4> horizontal_taps_{};
+    std::array<DoubleTap, 4> down_taps_{};
+    std::array<std::vector<PowerEdge>, 4> power_edges_;
+    float animation_time_{};
+    std::vector<JumpRing> rings_;
+};
+
+}

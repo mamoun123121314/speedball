@@ -1,0 +1,64 @@
+{
+  "frameSize": {
+    "w": 1280,
+    "h": 720
+  },
+  "frameCount": 4,
+  "durationMs": 350,
+  "loop": true,
+  "loopDurationMs": 1400,
+  "atlas": {
+    "file": "title-screen-atlas.png",
+    "columns": 2,
+    "rows": 2,
+    "w": 2560,
+    "h": 1440
+  },
+  "frames": [
+    {
+      "file": "frames/title-00.png",
+      "x": 0,
+      "y": 0,
+      "w": 1280,
+      "h": 720,
+      "durationMs": 350
+    },
+    {
+      "file": "frames/title-01.png",
+      "x": 1280,
+      "y": 0,
+      "w": 1280,
+      "h": 720,
+      "durationMs": 350
+    },
+    {
+      "file": "frames/title-02.png",
+      "x": 0,
+      "y": 720,
+      "w": 1280,
+      "h": 720,
+      "durationMs": 350
+    },
+    {
+      "file": "frames/title-03.png",
+      "x": 1280,
+      "y": 720,
+      "w": 1280,
+      "h": 720,
+      "durationMs": 350
+    }
+  ],
+  "filter": "nearest",
+  "background": "black",
+  "titleOverlay": {
+    "file": "speedball-logo.png",
+    "x": 320,
+    "yByFrame": [
+      40,
+      38,
+      40,
+      42
+    ],
+    "note": "Already composited into frames/. Use scene-frames/ to render title independently."
+  }
+}

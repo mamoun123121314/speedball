@@ -1,0 +1,265 @@
+#include "app/game_layer.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+namespace speedball {
+
+GameLayer::GameLayer(AudioSink audio) : Hazel::Layer("Speedball"), audio_(std::move(audio)) {}
+
+void GameLayer::clear_inputs()
+{
+    direction_ = {};
+    jumps_ = {};
+    dives_ = {};
+    dashes_ = {};
+    horizontal_taps_ = {};
+    down_taps_ = {};
+    power_edges_ = {};
+    clear_power_taps(match_);
+}
+
+void GameLayer::start_match()
+{
+    match_ = make_match(lineup_->mode);
+    vacant_ = {};
+    clock_ = {};
+    quote_.reset();
+    rings_.clear();
+    clear_inputs();
+    animation_time_ = 0;
+    for (int i = 0; i < match_.seat_count; ++i) {
+        roster_[i] = lineup_->seats[i].character;
+        match_.teams[i] = lineup_->seats[i].team;
+        match_.facing_left[i] = match_.teams[i] == Side::Right;
+    }
+}
+
+void GameLayer::OnEvent(Hazel::Event& event)
+{
+    if (event.GetEventType() != Hazel::EventType::WindowLostFocus) return;
+    clear_inputs();
+    if (lineup_ && match_.phase != Phase::GameOver) clock_.pause(match_, true);
+}
+
+std::optional<SetupFrame> GameLayer::setup_frame() const
+{
+    if (lineup_) return {};
+    return make_setup_frame(lobby_);
+}
+
+void GameLayer::on_input(LocalInputEvent event)
+{
+    using Button = LocalButton;
+    if (!lineup_) {
+        if (!event.pressed) return;
+        std::optional<MenuAction> action;
+        switch (event.button) {
+        case Button::Left: action = MenuAction::Left; break;
+        case Button::Right: action = MenuAction::Right; break;
+        case Button::Up: action = MenuAction::Up; break;
+        case Button::Down: action = MenuAction::Down; break;
+        case Button::Confirm: action = MenuAction::Confirm; break;
+        case Button::Back: action = MenuAction::Back; break;
+        case Button::Start: action = MenuAction::Start; break;
+        case Button::Disconnected: action = MenuAction::Disconnected; break;
+        default: break;
+        }
+        const bool was_title = lobby_.title;
+        if (action && (lineup_ = handle_menu(lobby_, event.input, *action))) start_match();
+        if (!was_title && lobby_.title) title_elapsed_ms_ = 0;
+        return;
+    }
+    const auto& seats = lineup_->seats;
+    int seat = -1, vacancy = -1;
+    for (int i = 0; i < match_.seat_count; ++i) {
+        if (vacant_[i]) {
+            if (vacancy < 0 || seats[i].player < seats[vacancy].player) vacancy = i;
+        } else if (seats[i].input == event.input) {
+            seat = i;
+        }
+    }
+    if (event.button == Button::Disconnected && seat >= 0) {
+        vacant_[seat] = true;
+        clear_inputs();
+        if (match_.phase != Phase::GameOver) clock_.pause(match_, true);
+        return;
+    }
+    if (vacancy >= 0 && seat < 0 && event.pressed && event.button == Button::Confirm) {
+        lineup_->seats[vacancy].input = event.input;
+        lobby_.seats[seats[vacancy].player - 1].input = event.input;
+        vacant_[vacancy] = false;
+        return;
+    }
+    if (seat >= 0 && event.pressed && match_.phase == Phase::GameOver) {
+        if (event.button == Button::Confirm && vacancy < 0) start_match();
+        if (event.button == Button::Back) {
+            for (int i = 0; i < match_.seat_count; ++i) {
+                auto& slot = lobby_.seats[seats[i].player - 1];
+                if (vacant_[i]) slot = {};
+                else slot.locked = false;
+            }
+            lineup_.reset();
+            clear_inputs();
+        }
+        return;
+    }
+    if (event.pressed && vacancy < 0 && (event.button == Button::Pause || (seat >= 0 && event.button == Button::Start))) {
+        if (match_.phase != Phase::GameOver) {
+            clear_inputs();
+            clock_.pause(match_, !match_.paused);
+        }
+        return;
+    }
+    if (seat < 0 || match_.paused || match_.phase != Phase::Playing) {
+        if (seat >= 0 && !event.pressed && (event.button == Button::Left || event.button == Button::Right))
+            direction_[seat][event.button == Button::Right] = false;
+        return;
+    }
+    switch (event.button) {
+    case Button::Left: case Button::Right: {
+        const bool right = event.button == Button::Right;
+        bool& held = direction_[seat][right];
+        if (event.pressed && !held) {
+            auto& taps = horizontal_taps_[seat];
+            taps[!right] = {};
+            if (taps[right].press(DoubleTap::Clock::now())) dashes_[seat] = right ? 1 : -1;
+        }
+        held = event.pressed;
+        break;
+    }
+    case Button::Up:
+        if (event.input.kind == InputKind::Keyboard && event.pressed) jumps_[seat] = true;
+        break;
+    case Button::Confirm:
+        if (event.input.kind == InputKind::Controller && event.pressed) jumps_[seat] = true;
+        break;
+    case Button::Power:
+        power_edges_[seat].push_back(event.pressed ? PowerEdge::Press : PowerEdge::Release);
+        break;
+    case Button::Down:
+        if (event.pressed) dives_[seat] |= down_taps_[seat].press(DoubleTap::Clock::now());
+        break;
+    default: break;
+    }
+}
+
+void GameLayer::OnUpdate(Hazel::Timestep elapsed)
+{
+    if (!lineup_) {
+        if (lobby_.title) title_elapsed_ms_ += elapsed.GetSeconds() * 1000.0;
+        if (audio_) audio_(music_for(lobby_.title, nullptr), {});
+        return;
+    }
+    std::array<SeatAction, 4> actions{};
+    for (std::size_t i = 0; i < direction_.size(); ++i)
+        actions[i] = {static_cast<float>(direction_[i][1] - direction_[i][0]), std::exchange(jumps_[i], false),
+                      std::exchange(dives_[i], false), std::exchange(dashes_[i], 0), std::exchange(power_edges_[i], {})};
+    const bool animate = !match_.paused && match_.phase != Phase::GameOver;
+    if (animate && match_.phase == Phase::Playing) {
+        const float dt = std::clamp(elapsed.GetSeconds(), 0.f, static_cast<float>(8 * tick_seconds));
+        animation_time_ += dt;
+        for (auto& ring : rings_) ring.age += dt;
+        std::erase_if(rings_, [](const JumpRing& ring) { return ring.age >= .6f; });
+    }
+    std::vector<Sound> sounds;
+    for (const auto& event : clock_.advance(match_, elapsed.GetSeconds(), actions)) {
+        if (audio_) {
+            if (const auto cue = sound_for(event.kind); cue &&
+                (*cue != Sound::Death || std::ranges::find(sounds, Sound::Death) == sounds.end()))
+                sounds.push_back(*cue);
+        }
+        if (event.kind == EventKind::Kickoff) {
+            rings_.clear();
+            quote_.reset();
+        }
+        if (event.kind == EventKind::GoalCrossing) {
+            down_taps_ = {};
+            horizontal_taps_ = {};
+            quote_ = match_.winner ? std::nullopt : pick_goal_quote(match_, roster_, event.side, quote_rng_);
+        }
+        if (event.kind == EventKind::Jump)
+            rings_.push_back({event.position.x, arena::height - event.position.y, 0, match_.teams[event.seat] == Side::Right});
+    }
+    if (audio_) audio_(music_for(false, &match_), sounds);
+
+}
+
+ArenaFrame GameLayer::frame() const
+{
+    ArenaFrame result{};
+    const Match& previous = clock_.previous ? *clock_.previous : match_;
+    const float blend = std::clamp(static_cast<float>(clock_.remainder / tick_seconds), 0.f, 1.f);
+    result.seat_count = match_.seat_count;
+    result.time = animation_time_;
+    result.meters = match_.segments;
+    result.rings = rings_;
+    result.ball_x = std::lerp(previous.ball.position.x, match_.ball.position.x, blend);
+    result.ball_y = arena::height - std::lerp(previous.ball.position.y, match_.ball.position.y, blend);
+    result.defending_right = match_.defending == Side::Right;
+    const bool over = match_.phase == Phase::GameOver;
+    const bool dissolving = match_.phase == Phase::Dissolving;
+    const bool final_goal = match_.winner.has_value();
+    const int death_elapsed = goal_sequence_ticks(final_goal) - match_.dissolve_remaining;
+    if (dissolving)
+        result.dissolve = std::min(1.f, (death_elapsed + .5f) / death_animation_ticks);
+    if (over) result.dissolve = 1;
+    int missing = 0;
+    for (int i = 0; i < match_.seat_count; ++i)
+        if (vacant_[i] && (missing == 0 || lineup_->seats[i].player < missing)) missing = lineup_->seats[i].player;
+    if (missing != 0) {
+        result.banner = "P" + std::to_string(missing) + " DISCONNECTED\nCONFIRM TO REJOIN";
+    } else if (match_.paused) {
+        result.banner = "PAUSED\nESC OR START TO RESUME";
+    } else if (over || (dissolving && death_elapsed >= death_animation_ticks)) {
+        result.banner_drip = over ? 1.f : static_cast<float>(death_elapsed - death_animation_ticks) / (final_goal ? final_message_ticks : death_message_ticks);
+        if (match_.winner) {
+            result.banner = "GAME OVER\n";
+            int winners = 0;
+            for (int i = 0; i < match_.seat_count; ++i) {
+                if (match_.teams[i] != *match_.winner) continue;
+                if (winners++ > 0) result.banner += " & ";
+                result.banner += character_names[static_cast<std::size_t>(roster_[i])];
+            }
+            result.banner += winners == 1 ? " wins" : " win";
+            if (over) result.banner += "\nCONFIRM REMATCH\nBACK TO LOBBY";
+        } else if (quote_) {
+            result.banner = quote_->text;
+            result.death_quote = true;
+            result.rose = quote_->rose;
+        }
+    }
+    if (match_.power_aim && result.banner.empty()) {
+        const auto& aim = *match_.power_aim;
+        const auto direction = power_aim_direction(aim);
+        result.power_aim = PowerAimView{aim.seat, direction.x, -direction.y,
+                                      (power_aim_ticks - aim.elapsed_ticks + 59) / 60};
+    }
+    if (result.banner.empty() && match_.hit_streak.quip_ticks > 0) {
+        constexpr std::array<std::string_view, 4> lines{
+            "You can't understand a user's mind.",
+            "Friends don't mean a thing ...",
+            "Everyone is gay !",
+            "Looking California, Feeling Minnesota."};
+        const int seat = match_.hit_streak.speaker;
+        result.quip = Quip{seat, lines[static_cast<std::size_t>(roster_[seat])]};
+    }
+    for (int i = 0; i < match_.seat_count; ++i) {
+        result.heat_ready[i] = match_.heat_charges[i] == HeatCharge::Ready;
+        result.fire_seconds[i] = (match_.burn_ticks[i] + 59) / 60;
+        const Body& player = match_.players[i];
+        const Body& before = previous.players[i];
+        const bool walking = std::abs(player.velocity.x) > 5;
+        const int phase = static_cast<int>(std::fmod(animation_time_, 12.f) * 12);
+        const int pose = player.grounded ? (!before.grounded ? 23 : walking ? 4 + phase % 12 : phase / 3 % 4)
+            : player.velocity.y > 50 ? 18 : player.velocity.y > 12 ? 19 : player.velocity.y >= -12 ? 20 : player.velocity.y > -50 ? 21 : 22;
+        result.seats[i] = {std::lerp(before.position.x, player.position.x, blend),
+                           arena::height - std::lerp(before.position.y, player.position.y, blend) + player.half.y,
+                           pose, match_.facing_left[i], match_.teams[i] == Side::Right, !player.grounded,
+                           static_cast<std::size_t>(roster_[i]), lineup_->seats[i].player};
+    }
+    return result;
+}
+
+}

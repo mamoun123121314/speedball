@@ -1,0 +1,47 @@
+[
+  {
+    "file": "00-reference-16-to-17.wav",
+    "sampleRate": 48000,
+    "channels": 1,
+    "bits": 16,
+    "durationSeconds": 1.0,
+    "peakDbFS": -0.76,
+    "rmsDbFS": -13.89
+  },
+  {
+    "file": "01-reference-tight.wav",
+    "sampleRate": 48000,
+    "channels": 1,
+    "bits": 16,
+    "durationSeconds": 0.4,
+    "peakDbFS": -3.0,
+    "rmsDbFS": -11.97
+  },
+  {
+    "file": "02-synth-round.wav",
+    "sampleRate": 48000,
+    "channels": 1,
+    "bits": 16,
+    "durationSeconds": 0.36,
+    "peakDbFS": -3.0,
+    "rmsDbFS": -15.69
+  },
+  {
+    "file": "03-synth-sharp.wav",
+    "sampleRate": 48000,
+    "channels": 1,
+    "bits": 16,
+    "durationSeconds": 0.26,
+    "peakDbFS": -3.0,
+    "rmsDbFS": -14.2
+  },
+  {
+    "file": "audition-A-B-C.wav",
+    "sampleRate": 48000,
+    "channels": 1,
+    "bits": 16,
+    "durationSeconds": 5.94,
+    "peakDbFS": -3.0,
+    "rmsDbFS": -18.19
+  }
+]
