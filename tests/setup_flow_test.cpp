@@ -195,6 +195,86 @@ TEST(SetupFlow, PauseCyclesAspectWithoutResumingOrMovingPlayers)
     EXPECT_EQ(game.aspect_ratio(), AspectRatio::FourByThree);
 }
 
+TEST(SetupFlow, ConfirmingRematchCountsDownBeforePlayResumes)
+{
+    GameLayer game;
+    const auto other = pad(42);
+    const auto press = [&](InputId input, LocalButton button) { game.on_input({input, button}); };
+    const auto ticks = [&](int count) {
+        for (int i = 0; i < count; ++i) game.OnUpdate(1.f / 60);
+    };
+    for (int i = 0; i < 4; ++i) press(keys, LocalButton::Confirm);
+    press(other, LocalButton::Confirm);
+    press(other, LocalButton::Right);
+    press(other, LocalButton::Confirm);
+    press(other, LocalButton::Confirm);
+    press(keys, LocalButton::Start);
+    press(keys, LocalButton::Right);
+    press(other, LocalButton::Right);
+    lock_votes(game, {keys, other});
+    ASSERT_FALSE(game.setup_frame());
+    const auto kickoff = game.frame();
+    ASSERT_EQ(kickoff.map, arena::MapId::Open);
+    ASSERT_TRUE(kickoff.banner.empty());
+
+    // Run and jump into the ball on Open to score against the idle right team.
+    for (int goal = 1; goal <= 3; ++goal) {
+        press(keys, LocalButton::Right);
+        ticks(67);
+        press(keys, LocalButton::Up);
+        game.on_input({keys, LocalButton::Up, false});
+        ticks(103);
+        game.on_input({keys, LocalButton::Right, false});
+        ticks(130);
+        ASSERT_EQ(game.frame().meters, (std::array{3, 3 - goal}));
+        ticks(goal_sequence_ticks(goal == 3));
+        if (goal < 3) EXPECT_TRUE(game.frame().banner.empty());
+    }
+    ASSERT_NE(game.frame().banner.find("CONFIRM REMATCH"), std::string::npos);
+    ticks(60);
+    ASSERT_NE(game.frame().banner.find("CONFIRM REMATCH"), std::string::npos);
+
+    press(keys, LocalButton::Confirm);
+    const auto rematch = game.frame();
+    EXPECT_EQ(rematch.banner, "3");
+    EXPECT_EQ(rematch.meters, kickoff.meters);
+    EXPECT_EQ(rematch.map, kickoff.map);
+    EXPECT_EQ(rematch.seats[0].character, kickoff.seats[0].character);
+    EXPECT_EQ(rematch.seats[1].character, kickoff.seats[1].character);
+    press(keys, LocalButton::Right);
+    press(keys, LocalButton::Up);
+    game.OnUpdate(.875f);
+    EXPECT_EQ(game.frame().banner, "3");
+    game.OnUpdate(.125f);
+    EXPECT_EQ(game.frame().banner, "2");
+    press(keys, LocalButton::Start);
+    game.OnUpdate(1.f);
+    EXPECT_TRUE(game.frame().banner.starts_with("PAUSED"));
+    press(keys, LocalButton::Start);
+    EXPECT_EQ(game.frame().banner, "2");
+    game.OnUpdate(1.f);
+    EXPECT_EQ(game.frame().banner, "1");
+    press(keys, LocalButton::Right);
+    press(keys, LocalButton::Up);
+    game.OnUpdate(.875f);
+    const auto last_second = game.frame();
+    EXPECT_EQ(last_second.banner, "1");
+    EXPECT_FLOAT_EQ(last_second.ball_x, kickoff.ball_x);
+    EXPECT_FLOAT_EQ(last_second.ball_y, kickoff.ball_y);
+    EXPECT_FLOAT_EQ(last_second.seats[0].x, kickoff.seats[0].x);
+    EXPECT_FLOAT_EQ(last_second.seats[0].y, kickoff.seats[0].y);
+    EXPECT_TRUE(last_second.jump_circles.empty());
+    game.OnUpdate(.125f);
+    EXPECT_TRUE(game.frame().banner.empty());
+    game.OnUpdate(.125f);
+    EXPECT_FLOAT_EQ(game.frame().seats[0].x, kickoff.seats[0].x);
+    EXPECT_TRUE(game.frame().jump_circles.empty());
+    game.on_input({keys, LocalButton::Up, false});
+    press(keys, LocalButton::Up);
+    game.OnUpdate(.125f);
+    EXPECT_EQ(game.frame().jump_circles.size(), 1u);
+}
+
 TEST(SetupFlow, OnlyTwoDistinctSameDirectionPressesDash)
 {
     const auto distance = [](bool release, LocalButton first) {

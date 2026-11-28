@@ -391,7 +391,13 @@ void ArenaView::draw_frame(const ArenaFrame& frame)
             baseline += 7;
         }
     }
-    if (!frame.banner.empty()) {
+    if (frame.rematch_countdown) {
+        constexpr int scale = 8, panel_width = 48, panel_height = 56;
+        fill({0,0,0,225}, (arena::width - panel_width) / 2, (arena::height - panel_height) / 2,
+             panel_width, panel_height);
+        impl_->font.draw((arena::width - 3 * scale) / 2.f, (arena::height - pixel_text_height * scale) / 2,
+                         frame.banner, white, scale, scale);
+    } else if (!frame.banner.empty()) {
         const bool blood = frame.banner_drip >= 0;
         const SDL_Color red{255, 53, 72, 255}, drip{156, 13, 31, 255};
         const auto line_count = 1 + std::ranges::count(frame.banner, '\n');

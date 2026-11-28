@@ -39,6 +39,7 @@ private:
     double title_elapsed_ms_{};
     std::optional<Lineup> lineup_, pending_;
     float reveal_remaining_{};
+    double rematch_remaining_{};
     std::array<bool, 4> vacant_{};
     Match match_{};
     Roster roster_{Character::Layne, Character::Scott, Character::Kurt, Character::Chris};

@@ -45,6 +45,7 @@ struct ArenaFrame {
     std::vector<JumpCircle> jump_circles;
     std::string banner;
     float banner_drip{-1};
+    bool rematch_countdown{};
     bool death_quote{};
     bool rose{};
     std::array<std::string_view, 4> quips{};
