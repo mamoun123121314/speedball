@@ -55,7 +55,7 @@ try {
     $graph = Join-Path $build 'conan-graph.json'
     Invoke-Checked conan @('install', '.', '-of', $deps, '--build=missing', '-s:h', 'arch=x86_64',
         '-s:h', 'compiler=msvc', '-s:h', 'compiler.cppstd=23', '-s:h', 'compiler.runtime=static',
-        '-s:h', 'compiler.runtime_type=Release', '-s:h', 'build_type=Release', '--format=json', '--out-file', $graph,
+        '-s:h', 'compiler.runtime_type=Release', '-s:h', 'build_type=Release', '-o', 'sdl/*:sdl2main=False', '--format=json', '--out-file', $graph,
         '-c:h', "tools.cmake.cmaketoolchain:generator=$generator")
     Invoke-Checked cmake @('-S', '.', '-B', $build, '-G', $generator, '-A', 'x64',
         "-DCMAKE_TOOLCHAIN_FILE=$deps/conan_toolchain.cmake", '-DBUILD_TESTING=ON')

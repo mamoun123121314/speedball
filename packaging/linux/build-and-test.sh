@@ -44,7 +44,7 @@ conan profile detect --exist-ok
 # Use X11 (also available via XWayland) and ALSA. Avoid depending on builder-only audio or window stacks.
 conan install . -of "$work/deps" -s compiler.cppstd=23 -s build_type=Release \
     -o '*:shared=False' -o 'sdl/*:pulse=False' -o 'sdl/*:wayland=False' -o 'sdl/*:libunwind=False' \
-    --build=missing --format=json --out-file "$work/conan-graph.json"
+    -c 'tools.cmake.cmaketoolchain:user_presets=' --build=missing --format=json --out-file "$work/conan-graph.json"
 cmake -S . -B "$work/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_TOOLCHAIN_FILE="$work/deps/conan_toolchain.cmake" \
     '-DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ -static-libgcc'

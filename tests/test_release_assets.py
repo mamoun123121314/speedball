@@ -5,6 +5,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "packaging"))
 import release_assets as assets
+import release_publish as publisher
 
 
 class ReleaseAssetsTest(unittest.TestCase):
@@ -45,6 +46,37 @@ class ReleaseAssetsTest(unittest.TestCase):
             (root / 'ubuntu-amd64' / file.name).write_bytes(file.read_bytes())
             with self.assertRaises(ValueError):
                 assets.verify(tag, sha, root)
+
+
+class PublishGuardTest(unittest.TestCase):
+    def test_validates_event_and_branch(self):
+        publisher.validate_context('workflow_dispatch', 'refs/heads/main', 'main', 'a' * 40, 'v1.2.3')
+        for event, ref in [('push', 'refs/heads/main'), ('workflow_dispatch', 'refs/heads/feature')]:
+            with self.assertRaises(ValueError):
+                publisher.validate_context(event, ref, 'main', 'a' * 40, 'v1.2.3')
+
+    def test_existing_public_or_different_draft_cannot_be_overwritten(self):
+        sha = 'a' * 40
+        self.assertIsNone(publisher.validate_existing(sha, None, None))
+        with self.assertRaises(ValueError):
+            publisher.validate_existing(sha, None, sha)
+        with self.assertRaises(ValueError):
+            publisher.validate_existing(sha, {'draft': False, 'target_commitish': sha}, sha)
+        with self.assertRaises(ValueError):
+            publisher.validate_existing(sha, {'draft': True, 'target_commitish': 'b' * 40}, None)
+        draft = {'id': 42, 'draft': True, 'target_commitish': sha}
+        self.assertEqual(publisher.validate_existing(sha, draft, sha), 42)
+        with self.assertRaises(ValueError):
+            publisher.validate_existing(sha, draft, 'b' * 40)
+
+    def test_unexpected_or_wrong_digest_asset_blocks_draft_resume(self):
+        verified = {'candidate.rpm': {'sha256': 'c' * 64, 'size': 5}}
+        downloaded = {'name': 'candidate.rpm', 'state': 'uploaded', 'size': 5, 'digest': 'sha256:' + 'c' * 64}
+        self.assertEqual(publisher.validate_remote_assets([downloaded], verified), {'candidate.rpm'})
+        with self.assertRaises(ValueError):
+            publisher.validate_remote_assets([{**downloaded, 'digest': 'sha256:' + 'd' * 64}], verified)
+        with self.assertRaises(ValueError):
+            publisher.validate_remote_assets([{**downloaded, 'name': 'unknown.rpm'}], verified)
 
 
 if __name__ == '__main__':

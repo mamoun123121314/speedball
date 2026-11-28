@@ -19,6 +19,6 @@ RUN dnf -y --enablerepo=crb --setopt=install_weak_deps=False install \
     gcc-toolset-13-gcc-c++ cmake make ninja-build git pkgconf-pkg-config rpm-build \
     ca-certificates python3.11 python3.11-pip \
     libX11-devel libXext-devel libXcursor-devel libXinerama-devel libXi-devel libXrandr-devel \
-    libXScrnSaver-devel libXxf86vm-devel libglvnd-devel systemd-devel && dnf clean all
+    libXScrnSaver-devel libXxf86vm-devel mesa-libGL-devel libglvnd-devel systemd-devel && dnf clean all
 RUN python3.11 -m venv /opt/conan && /opt/conan/bin/pip install --no-cache-dir 'conan==2.21.0'
 ENV PATH=/opt/conan/bin:$PATH
