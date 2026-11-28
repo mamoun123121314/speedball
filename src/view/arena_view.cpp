@@ -391,7 +391,7 @@ void ArenaView::draw_frame(const ArenaFrame& frame)
             baseline += 7;
         }
     }
-    if (frame.rematch_countdown) {
+    if (frame.kickoff_countdown) {
         constexpr int scale = 8, panel_width = 48, panel_height = 56;
         fill({0,0,0,225}, (arena::width - panel_width) / 2, (arena::height - panel_height) / 2,
              panel_width, panel_height);

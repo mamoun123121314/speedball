@@ -191,6 +191,7 @@ TEST_F(VirtualController, RemappedJumpFollowsPlayerNumberAfterTeamOrderingAndRep
     tap(1, SDL_CONTROLLER_BUTTON_A);
     game.OnUpdate(1.f);
     ASSERT_FALSE(game.setup_frame());
+    game.OnUpdate(3.f);
     ASSERT_EQ(game.frame().seats[1].player_number, 1);
     tap(0, SDL_CONTROLLER_BUTTON_A);
     game.OnUpdate(.05f);
@@ -226,6 +227,7 @@ TEST_F(VirtualController, PauseSettingsCancelAndHeldButtonDoNotLeakIntoPlay)
     tap(0, SDL_CONTROLLER_BUTTON_A);
     key(LocalButton::Confirm);
     game.OnUpdate(1.f);
+    game.OnUpdate(3.f);
     tap(0, SDL_CONTROLLER_BUTTON_START);
     tap(0, SDL_CONTROLLER_BUTTON_Y);
     ASSERT_TRUE(game.controller_settings_frame());
@@ -303,6 +305,7 @@ TEST_F(VirtualController, FourPadsStartTwoVsTwo)
     for (int pad : pad_for_player) tap(pad, SDL_CONTROLLER_BUTTON_A);
     game.OnUpdate(1.f);
     ASSERT_FALSE(game.setup_frame());
+    game.OnUpdate(3.f);
 
     const auto lineup = game.frame();
     ASSERT_EQ(lineup.seat_count, 4);

@@ -16,6 +16,12 @@ void lock_votes(GameLayer& game, std::initializer_list<InputId> inputs)
     game.OnUpdate(1.f);
 }
 
+void start_play(GameLayer& game, std::initializer_list<InputId> inputs)
+{
+    ASSERT_NO_FATAL_FAILURE(lock_votes(game, inputs));
+    game.OnUpdate(3.f);
+}
+
 TEST(SetupFlow, TitleDisplayShortcutWorksForPadAndKeyboardWithoutChangingGameMode)
 {
     GameLayer game;
@@ -87,6 +93,36 @@ TEST(SetupFlow, ExplicitStartPacksSelectedTeamCharacterAndInput)
     EXPECT_TRUE(frame.seats[1].right_team);
 }
 
+TEST(SetupFlow, FirstMatchCountsDownAfterMapReveal)
+{
+    GameLayer game;
+    const auto other = pad(42);
+    const auto press = [&](InputId input, LocalButton button) { game.on_input({input, button}); };
+    for (int i = 0; i < 4; ++i) press(keys, LocalButton::Confirm);
+    press(other, LocalButton::Confirm);
+    press(other, LocalButton::Right);
+    press(other, LocalButton::Confirm);
+    press(other, LocalButton::Confirm);
+    press(keys, LocalButton::Start);
+    lock_votes(game, {keys, other});
+    ASSERT_FALSE(game.setup_frame());
+
+    EXPECT_EQ(game.frame().banner, "3");
+    press(keys, LocalButton::Up);
+    game.OnUpdate(1.f);
+    EXPECT_EQ(game.frame().banner, "2");
+    game.OnUpdate(1.f);
+    EXPECT_EQ(game.frame().banner, "1");
+    game.OnUpdate(1.f);
+    EXPECT_TRUE(game.frame().banner.empty());
+    game.OnUpdate(.125f);
+    EXPECT_TRUE(game.frame().jump_circles.empty());
+    game.on_input({keys, LocalButton::Up, false});
+    press(keys, LocalButton::Up);
+    game.OnUpdate(.125f);
+    EXPECT_EQ(game.frame().jump_circles.size(), 1u);
+}
+
 TEST(SetupFlow, DisconnectDuringRevealCancelsKickoffAndRestartsVoting)
 {
     GameLayer game;
@@ -133,7 +169,7 @@ TEST(JumpCircles, EachJumpLeavesAnIndependentStationaryEffect)
     press(other, LocalButton::Confirm);
     press(other, LocalButton::Confirm);
     press(keys, LocalButton::Start);
-    lock_votes(game, {keys,other});
+    start_play(game, {keys,other});
     ASSERT_FALSE(game.setup_frame());
 
     const Hazel::Timestep frame_time(.125f);
@@ -170,7 +206,7 @@ TEST(SetupFlow, PauseCyclesAspectWithoutResumingOrMovingPlayers)
     press(other, LocalButton::Confirm);
     press(other, LocalButton::Confirm);
     press(keys, LocalButton::Start);
-    lock_votes(game, {keys,other});
+    start_play(game, {keys,other});
     ASSERT_FALSE(game.setup_frame());
     EXPECT_EQ(game.aspect_ratio(), AspectRatio::FourByThree);
     press(keys, LocalButton::Start);
@@ -211,7 +247,7 @@ TEST(SetupFlow, ConfirmingRematchCountsDownBeforePlayResumes)
     press(keys, LocalButton::Start);
     press(keys, LocalButton::Right);
     press(other, LocalButton::Right);
-    lock_votes(game, {keys, other});
+    start_play(game, {keys, other});
     ASSERT_FALSE(game.setup_frame());
     const auto kickoff = game.frame();
     ASSERT_EQ(kickoff.map, arena::MapId::Open);
@@ -325,7 +361,7 @@ TEST(SetupFlow, OnlyTwoDistinctSameDirectionPressesDash)
         press(other, LocalButton::Confirm);
         press(other, LocalButton::Confirm);
         press(keys, LocalButton::Start);
-        lock_votes(game, {keys,other});
+        start_play(game, {keys,other});
         const float before = game.frame().seats[0].x;
         press(keys, first);
         if (release) game.on_input({keys, first, false});
@@ -350,7 +386,7 @@ TEST(SetupFlow, DisconnectWaitsForExplicitUnassignedReplacementAndResume)
     press(q, LocalButton::Confirm);
     press(q, LocalButton::Confirm);
     press(p, LocalButton::Start);
-    lock_votes(game, {p,q});
+    start_play(game, {p,q});
     ASSERT_FALSE(game.setup_frame());
     press(p, LocalButton::Right);
     press(p, LocalButton::Disconnected);
@@ -381,7 +417,7 @@ TEST(SetupFlow, TwoVersusTwoVacanciesAreRefilledByPlayerNumber)
         press(pad(i), LocalButton::Confirm);
     }
     press(pad(1), LocalButton::Start);
-    lock_votes(game, {pad(1),pad(2),pad(3),pad(4)});
+    start_play(game, {pad(1),pad(2),pad(3),pad(4)});
     ASSERT_FALSE(game.setup_frame());
     EXPECT_EQ(game.frame().seat_count, 4);
     EXPECT_EQ(game.frame().seats[0].player_number, 2);

@@ -123,6 +123,7 @@ TEST(Audio, GameLayerOnlyPlaysJumpAfterAnAcceptedSimulationTick)
     game.on_input({second, LocalButton::Confirm});
     game.OnUpdate(1.f);
     ASSERT_FALSE(game.setup_frame());
+    game.OnUpdate(3.f);
     game.on_input({first, LocalButton::Up});
     game.OnUpdate(0);
     EXPECT_EQ(track, Music::Match);

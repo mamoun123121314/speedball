@@ -30,7 +30,7 @@ void GameLayer::start_match()
     quote_.reset();
     clear_inputs();
     animation_time_ = 0;
-    rematch_remaining_ = 0;
+    kickoff_remaining_ = 3;
     for (int i = 0; i < match_.seat_count; ++i) {
         roster_[i] = lineup_->seats[i].character;
         match_.teams[i] = lineup_->seats[i].team;
@@ -149,10 +149,7 @@ void GameLayer::on_input(LocalInputEvent event, const std::function<void()>& tog
         return;
     }
     if (seat >= 0 && event.pressed && match_.phase == Phase::GameOver) {
-        if (event.button == Button::Confirm && vacancy < 0) {
-            start_match();
-            rematch_remaining_ = 3;
-        }
+        if (event.button == Button::Confirm && vacancy < 0) start_match();
         if (event.button == Button::Back) {
             for (int i = 0; i < match_.seat_count; ++i) {
                 auto& slot = lobby_.seats[seats[i].player - 1];
@@ -187,7 +184,7 @@ void GameLayer::on_input(LocalInputEvent event, const std::function<void()>& tog
             aspect_ = aspect_ == AspectRatio::FourByThree ? AspectRatio::SixteenByNine : AspectRatio::FourByThree;
         return;
     }
-    if (seat < 0 || match_.paused || match_.phase != Phase::Playing || rematch_remaining_ > 0) {
+    if (seat < 0 || match_.paused || match_.phase != Phase::Playing || kickoff_remaining_ > 0) {
         if (seat >= 0 && !event.pressed && (event.button == Button::Left || event.button == Button::Right))
             direction_[seat][event.button == Button::Right] = false;
         return;
@@ -236,8 +233,8 @@ void GameLayer::OnUpdate(Hazel::Timestep elapsed)
         if (audio_) audio_(music_for(lobby_.title, nullptr), {});
         return;
     }
-    if (rematch_remaining_ > 0) {
-        if (!match_.paused) rematch_remaining_ = std::max(0.0, rematch_remaining_ - elapsed.GetSeconds());
+    if (kickoff_remaining_ > 0) {
+        if (!match_.paused) kickoff_remaining_ = std::max(0.0, kickoff_remaining_ - elapsed.GetSeconds());
         if (audio_) audio_(music_for(false, &match_), {});
         return;
     }
@@ -305,9 +302,9 @@ ArenaFrame GameLayer::frame() const
     } else if (match_.paused) {
         result.banner = aspect_ == AspectRatio::FourByThree ? "PAUSED\nASPECT: < 4:3 >" : "PAUSED\nASPECT: < 16:9 >";
         result.banner += "\nLEFT / RIGHT CHANGE\nESC / START RESUME\nF1 / TOP FACE: CONTROLLERS\nBACK: RETURN TO MAIN MENU";
-    } else if (rematch_remaining_ > 0) {
-        result.rematch_countdown = true;
-        result.banner = std::to_string(static_cast<int>(std::ceil(rematch_remaining_)));
+    } else if (kickoff_remaining_ > 0) {
+        result.kickoff_countdown = true;
+        result.banner = std::to_string(static_cast<int>(std::ceil(kickoff_remaining_)));
     } else if (over || (dissolving && death_elapsed >= death_animation_ticks)) {
         result.banner_drip = over ? 1.f : static_cast<float>(death_elapsed - death_animation_ticks) / (final_goal ? final_message_ticks : death_message_ticks);
         if (match_.winner) {
