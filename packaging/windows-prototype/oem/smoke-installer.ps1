@@ -57,12 +57,22 @@ try {
     Get-Content -LiteralPath $stdout, $stderr | Write-Host
     if ($process.ExitCode -ne 0) { throw "Installed asset check exited with $($process.ExitCode)." }
 
-    Write-Host 'Uninstalling and checking the payload, shortcut and registry entry are gone.'
+    $bin = Split-Path -Parent $game
+    $foreign = Join-Path $bin ('player-note-' + [guid]::NewGuid() + '.txt')
+    [IO.File]::WriteAllText($foreign, 'Keep this player file.')
+    $foreignHash = (Get-FileHash -LiteralPath $foreign).Hash
+    Write-Host 'Uninstalling and checking that only the unrelated file survives.'
     $process = Start-Process -FilePath $uninstaller -ArgumentList '/S' -WorkingDirectory $env:TEMP -Wait -PassThru
     if ($process.ExitCode -ne 0) { throw "Uninstaller exited with $($process.ExitCode)." }
-    if ((Test-Path $root) -or (Test-Path $shortcut) -or (Test-Path $registry)) {
-        throw 'Uninstall left the payload, Start menu shortcut, or registry entry behind.'
+    $remaining = @(Get-ChildItem -LiteralPath $root -Force -Recurse)
+    if ($remaining.Count -ne 2 -or ($remaining.FullName -notcontains $bin) -or
+        ($remaining.FullName -notcontains $foreign) -or (Get-FileHash -LiteralPath $foreign).Hash -ne $foreignHash) {
+        throw 'Uninstall removed or changed the unrelated file, or left packaged content behind.'
     }
+    if ((Test-Path $shortcut) -or (Test-Path $registry)) { throw 'Uninstall left launcher or registry metadata.' }
+    Remove-Item -LiteralPath $foreign
+    [IO.Directory]::Delete($bin)
+    [IO.Directory]::Delete($root)
     $verdict = 'PASS'
     Write-Host 'PASS: install, installed asset check, and uninstall.'
 } catch {

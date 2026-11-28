@@ -105,6 +105,9 @@ def main() -> None:
     version = commands.add_parser('version')
     version.add_argument('--version', required=True)
     version.add_argument('--field', choices=ReleaseVersion.__dataclass_fields__, default='tag')
+    names = commands.add_parser('names')
+    names.add_argument('--version', required=True)
+    names.add_argument('--stage', choices=STAGES, required=True)
     for name in ('manifest', 'verify'):
         sub = commands.add_parser(name)
         sub.add_argument('--version', required=True)
@@ -116,6 +119,8 @@ def main() -> None:
     try:
         if args.command == 'version':
             print(getattr(parse_version(args.version), args.field))
+        elif args.command == 'names':
+            print(*asset_names(args.version, args.stage), sep='\n')
         elif args.command == 'manifest':
             make_manifest(args.version, args.sha, args.stage, args.directory)
         else:

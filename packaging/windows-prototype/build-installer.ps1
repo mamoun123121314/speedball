@@ -83,6 +83,17 @@ try {
         }
     }
 
+    # Compile the owned paths into the uninstaller; never enumerate the live install tree to delete it.
+    $entries = @(Get-ChildItem -LiteralPath $bin -Recurse -Force)
+    $instructions = foreach ($entry in ($entries | Sort-Object { $_.FullName.Length } -Descending)) {
+        $relative = $entry.FullName.Substring($bin.Length + 1)
+        if ($relative.Contains('${') -or $relative.Contains('$%')) { throw "Unsupported NSIS preprocessor expression in: $relative" }
+        $literal = $relative.Replace('$', '$$')
+        $command = if ($entry.PSIsContainer) { 'RMDir' } else { 'Delete' }
+        '{0} "$INSTDIR\bin\{1}"' -f $command, $literal
+    }
+    [IO.File]::WriteAllLines((Join-Path $build 'owned-payload.nsh'), [string[]]$instructions, [Text.UTF8Encoding]::new($true))
+
     # NSIS resolves payload and output paths relative to the script directory.
     Copy-Item (Join-Path $PSScriptRoot 'speedball.nsi') -Destination $build
     Invoke-Checked $MakeNsis @('/WX', "/DBUILD_LABEL=$label", "/DNUMERIC_VERSION=$numeric.0", (Join-Path $build 'speedball.nsi'))
