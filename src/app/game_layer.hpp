@@ -30,12 +30,14 @@ public:
 
 private:
     void start_match();
+    void return_to_title();
     void clear_inputs();
     ControllerSlots controller_slots() const;
     AudioSink audio_;
     AspectRatio aspect_;
     ControllerSettings controller_settings_;
     LobbyState lobby_;
+    bool confirming_exit_{};
     double title_elapsed_ms_{};
     std::optional<Lineup> lineup_, pending_;
     float reveal_remaining_{};

@@ -408,7 +408,7 @@ void ArenaView::draw_frame(const ArenaFrame& frame)
             ? static_cast<int>(line_count) * pitch + (frame.rose ? 43 : 30)
             : blood ? (line_count > 2 ? 94 : 76) : std::max(57, static_cast<int>(line_count)*pitch + 8);
         const int panel_y = (arena::height - panel_height) / 2;
-        const int panel_margin = frame.death_quote ? 4 : blood ? 31 : 77;
+        const int panel_margin = frame.death_quote ? 4 : blood ? 31 : 45;
         fill({0,0,0,225}, panel_margin, panel_y, arena::width - 2 * panel_margin, panel_height);
         std::string_view line = frame.banner;
         int y = panel_y + 7;

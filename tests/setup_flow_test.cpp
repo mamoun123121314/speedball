@@ -275,6 +275,44 @@ TEST(SetupFlow, ConfirmingRematchCountsDownBeforePlayResumes)
     EXPECT_EQ(game.frame().jump_circles.size(), 1u);
 }
 
+TEST(SetupFlow, ReturnToMainMenuCanBeCancelledAndRequiresConfirmation)
+{
+    GameLayer game;
+    const auto other = pad(42);
+    const auto press = [&](InputId input, LocalButton button) { game.on_input({input, button}); };
+    for (int i = 0; i < 4; ++i) press(keys, LocalButton::Confirm);
+    press(other, LocalButton::Confirm);
+    press(other, LocalButton::Right);
+    press(other, LocalButton::Confirm);
+    press(other, LocalButton::Confirm);
+    press(keys, LocalButton::Start);
+    lock_votes(game, {keys, other});
+    ASSERT_FALSE(game.setup_frame());
+
+    press(other, LocalButton::Start);
+    ASSERT_NE(game.frame().banner.find("RETURN TO MAIN MENU"), std::string::npos);
+    press(other, LocalButton::Right);
+    const auto paused = game.frame();
+    press(other, LocalButton::Back);
+    ASSERT_NE(game.frame().banner.find("LEAVE THIS MATCH?"), std::string::npos);
+    press(other, LocalButton::Back);
+    EXPECT_EQ(game.frame().banner, paused.banner);
+    press(keys, LocalButton::Back);
+    game.on_input({keys, LocalButton::Confirm, false});
+    press(pad(99), LocalButton::Confirm);
+    ASSERT_FALSE(game.setup_frame());
+    press(keys, LocalButton::Confirm);
+    ASSERT_TRUE(game.setup_frame());
+    EXPECT_TRUE(game.setup_frame()->title);
+    EXPECT_DOUBLE_EQ(game.title_elapsed_ms(), 0);
+    EXPECT_EQ(game.aspect_ratio(), AspectRatio::SixteenByNine);
+    press(keys, LocalButton::Start);
+    ASSERT_TRUE(game.setup_frame());
+    EXPECT_FALSE(game.setup_frame()->voting);
+    EXPECT_FALSE(game.setup_frame()->ready);
+    EXPECT_EQ(game.setup_frame()->seat_status[0], "P1 PRESS CONFIRM TO JOIN");
+}
+
 TEST(SetupFlow, OnlyTwoDistinctSameDirectionPressesDash)
 {
     const auto distance = [](bool release, LocalButton first) {

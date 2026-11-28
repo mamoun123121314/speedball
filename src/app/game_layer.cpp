@@ -38,6 +38,17 @@ void GameLayer::start_match()
     }
 }
 
+void GameLayer::return_to_title()
+{
+    clear_inputs();
+    lineup_.reset();
+    pending_.reset();
+    lobby_ = {};
+    title_elapsed_ms_ = 0;
+    quips_ = {};
+    confirming_exit_ = false;
+}
+
 void GameLayer::OnEvent(Hazel::Event& event)
 {
     if (event.GetEventType() != Hazel::EventType::WindowLostFocus) return;
@@ -80,7 +91,7 @@ void GameLayer::on_input(LocalInputEvent event, const std::function<void()>& tog
         if (!controller_settings_.is_open()) clear_inputs();
         return;
     }
-    if (event.button == Button::ControllerSettings && event.pressed && (!event.pad_button || fresh_press) &&
+    if (!confirming_exit_ && event.button == Button::ControllerSettings && event.pressed && (!event.pad_button || fresh_press) &&
         ((!lineup_ && lobby_.title) || (lineup_ && match_.paused && match_.phase != Phase::GameOver))) {
         clear_inputs();
         controller_settings_.open();
@@ -126,6 +137,7 @@ void GameLayer::on_input(LocalInputEvent event, const std::function<void()>& tog
     }
     if (event.button == Button::Disconnected && seat >= 0) {
         vacant_[seat] = true;
+        confirming_exit_ = false;
         clear_inputs();
         if (match_.phase != Phase::GameOver) clock_.pause(match_, true);
         return;
@@ -155,6 +167,13 @@ void GameLayer::on_input(LocalInputEvent event, const std::function<void()>& tog
         }
         return;
     }
+    if (confirming_exit_) {
+        if (!event.pressed) return;
+        if (seat >= 0 && event.button == Button::Confirm) return_to_title();
+        else if (event.button == Button::Pause || (seat >= 0 && (event.button == Button::Back || event.button == Button::Start)))
+            confirming_exit_ = false;
+        return;
+    }
     if (event.pressed && vacancy < 0 && (event.button == Button::Pause || (seat >= 0 && event.button == Button::Start))) {
         if (match_.phase != Phase::GameOver) {
             clear_inputs();
@@ -162,9 +181,10 @@ void GameLayer::on_input(LocalInputEvent event, const std::function<void()>& tog
         }
         return;
     }
-    if (seat >= 0 && vacancy < 0 && match_.paused && event.pressed &&
-        (event.button == Button::Left || event.button == Button::Right)) {
-        aspect_ = aspect_ == AspectRatio::FourByThree ? AspectRatio::SixteenByNine : AspectRatio::FourByThree;
+    if (seat >= 0 && vacancy < 0 && match_.paused && event.pressed) {
+        if (event.button == Button::Back) confirming_exit_ = true;
+        if (event.button == Button::Left || event.button == Button::Right)
+            aspect_ = aspect_ == AspectRatio::FourByThree ? AspectRatio::SixteenByNine : AspectRatio::FourByThree;
         return;
     }
     if (seat < 0 || match_.paused || match_.phase != Phase::Playing || rematch_remaining_ > 0) {
@@ -280,10 +300,11 @@ ArenaFrame GameLayer::frame() const
         if (vacant_[i] && (missing == 0 || lineup_->seats[i].player < missing)) missing = lineup_->seats[i].player;
     if (missing != 0) {
         result.banner = "P" + std::to_string(missing) + " DISCONNECTED\nCONFIRM TO REJOIN";
+    } else if (confirming_exit_) {
+        result.banner = "LEAVE THIS MATCH?\nMATCH PROGRESS WILL BE LOST\nCONFIRM: MAIN MENU\nBACK: STAY PAUSED";
     } else if (match_.paused) {
-        result.banner = aspect_ == AspectRatio::FourByThree
-            ? "PAUSED\nASPECT: < 4:3 >\nLEFT / RIGHT CHANGE\nESC / START RESUME\nF1 / TOP FACE: CONTROLLERS"
-            : "PAUSED\nASPECT: < 16:9 >\nLEFT / RIGHT CHANGE\nESC / START RESUME\nF1 / TOP FACE: CONTROLLERS";
+        result.banner = aspect_ == AspectRatio::FourByThree ? "PAUSED\nASPECT: < 4:3 >" : "PAUSED\nASPECT: < 16:9 >";
+        result.banner += "\nLEFT / RIGHT CHANGE\nESC / START RESUME\nF1 / TOP FACE: CONTROLLERS\nBACK: RETURN TO MAIN MENU";
     } else if (rematch_remaining_ > 0) {
         result.rematch_countdown = true;
         result.banner = std::to_string(static_cast<int>(std::ceil(rematch_remaining_)));
