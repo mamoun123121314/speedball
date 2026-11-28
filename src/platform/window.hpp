@@ -32,7 +32,8 @@ struct Rect {
 };
 
 Rect fit_viewport(Size drawable, Size arena);
-Rect fullscreen_viewport(Size desktop, AspectRatio aspect, Size scene);
+inline constexpr int min_fullscreen_width_percent = 70, max_fullscreen_width_percent = 100;
+Rect fullscreen_viewport(Size desktop, AspectRatio aspect, Size scene, int width_percent = max_fullscreen_width_percent);
 bool is_borderless(SDL_Window& window);
 bool toggle_borderless(SDL_Window& window);
 using WindowInputSink = std::function<void(LocalInputEvent, SDL_Window&)>;

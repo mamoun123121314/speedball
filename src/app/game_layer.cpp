@@ -1,13 +1,18 @@
 #include "app/game_layer.hpp"
+#include "app/display_preferences.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <iostream>
 #include <utility>
 
 namespace speedball {
 
-GameLayer::GameLayer(AudioSink audio, AspectRatio aspect, std::optional<std::filesystem::path> bindings_file)
-    : Hazel::Layer("Speedball"), audio_(std::move(audio)), aspect_(aspect), controller_settings_(std::move(bindings_file)) {}
+GameLayer::GameLayer(AudioSink audio, AspectRatio aspect, std::optional<std::filesystem::path> preferences_dir)
+    : Hazel::Layer("Speedball"), audio_(std::move(audio)), aspect_(aspect),
+      display_file_(preferences_dir ? std::optional{*preferences_dir / "fullscreen-width.txt"} : std::nullopt),
+      fullscreen_width_(display_file_ ? load_fullscreen_width(*display_file_) : max_fullscreen_width_percent),
+      controller_settings_(preferences_dir ? std::optional{*preferences_dir / "controller-bindings.json"} : std::nullopt) {}
 
 void GameLayer::clear_inputs()
 {
@@ -180,6 +185,15 @@ void GameLayer::on_input(LocalInputEvent event, const std::function<void()>& tog
     }
     if (seat >= 0 && vacancy < 0 && match_.paused && event.pressed) {
         if (event.button == Button::Back) confirming_exit_ = true;
+        if (event.button == Button::Up || event.button == Button::Down) {
+            const int width = std::clamp(fullscreen_width_ + (event.button == Button::Up ? 1 : -1),
+                                         min_fullscreen_width_percent, max_fullscreen_width_percent);
+            if (width != fullscreen_width_) {
+                fullscreen_width_ = width;
+                if (display_file_ && !save_fullscreen_width(*display_file_, width))
+                    std::cerr << "Could not save fullscreen width to " << *display_file_ << '\n';
+            }
+        }
         if (event.button == Button::Left || event.button == Button::Right)
             aspect_ = aspect_ == AspectRatio::FourByThree ? AspectRatio::SixteenByNine : AspectRatio::FourByThree;
         return;
@@ -301,7 +315,8 @@ ArenaFrame GameLayer::frame() const
         result.banner = "LEAVE THIS MATCH?\nMATCH PROGRESS WILL BE LOST\nCONFIRM: MAIN MENU\nBACK: STAY PAUSED";
     } else if (match_.paused) {
         result.banner = aspect_ == AspectRatio::FourByThree ? "PAUSED\nASPECT: < 4:3 >" : "PAUSED\nASPECT: < 16:9 >";
-        result.banner += "\nLEFT / RIGHT CHANGE\nESC / START RESUME\nF1 / TOP FACE: CONTROLLERS\nBACK: RETURN TO MAIN MENU";
+        result.banner += "\nLEFT / RIGHT CHANGE\nFULLSCREEN WIDTH: " + std::to_string(fullscreen_width_) + "%";
+        result.banner += "\nUP WIDER / DOWN NARROWER\nESC / START RESUME\nF1 / TOP FACE: CONTROLLERS\nBACK: RETURN TO MAIN MENU";
     } else if (kickoff_remaining_ > 0) {
         result.kickoff_countdown = true;
         result.banner = std::to_string(static_cast<int>(std::ceil(kickoff_remaining_)));

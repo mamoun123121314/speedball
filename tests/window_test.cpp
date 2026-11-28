@@ -23,6 +23,15 @@ TEST(Viewport, BorderlessDesktopPreservesChosenAspectBeforeFittingArena)
     EXPECT_EQ(fullscreen_viewport({1920,1080}, AspectRatio::SixteenByNine, {320,180}), (Rect{0,0,1920,1080}));
 }
 
+TEST(Viewport, CrtWidthSqueezesTheFittedImageWithoutChangingItsHeight)
+{
+    EXPECT_EQ(fullscreen_viewport({1920,1080}, AspectRatio::FourByThree, {320,180}, 90), (Rect{312,135,1296,810}));
+    EXPECT_EQ(fullscreen_viewport({640,480}, AspectRatio::FourByThree, {320,180}, 70), (Rect{96,60,448,360}));
+    EXPECT_EQ(fullscreen_viewport({1920,1080}, AspectRatio::SixteenByNine, {320,180}, 99), (Rect{9,0,1901,1080}));
+    EXPECT_EQ(fullscreen_viewport({1,1}, AspectRatio::SixteenByNine, {320,180}, 70), (Rect{0,0,1,1}));
+    EXPECT_EQ(fullscreen_viewport({0,0}, AspectRatio::FourByThree, {320,180}, 70), Rect{});
+}
+
 TEST(WindowMode, TogglesDesktopFullscreenAndRestoresWindowedSize)
 {
     SDL_SetMainReady();

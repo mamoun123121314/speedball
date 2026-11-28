@@ -51,11 +51,11 @@ struct LocalInput::Impl {
 LocalInput::LocalInput() : impl_(std::make_unique<Impl>()) {}
 LocalInput::~LocalInput() = default;
 
-std::optional<std::filesystem::path> controller_preferences_file()
+std::optional<std::filesystem::path> preferences_directory()
 {
     const std::unique_ptr<char, decltype(&SDL_free)> path(SDL_GetPrefPath("Speedball", "Speedball"), SDL_free);
     if (!path) return {};
-    return std::filesystem::u8path(path.get()) / "controller-bindings.json";
+    return std::filesystem::u8path(path.get());
 }
 
 void LocalInput::dispatch(const SDL_Event& event, const InputSink& sink)

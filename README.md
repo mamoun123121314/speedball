@@ -49,7 +49,7 @@ cmake --build --preset dev
 
 After configuring, run `./build_and_run.sh` to rebuild and launch. It opens a separate process when Python 3 is available and runs in the foreground otherwise. On macOS, you can also open `build/dev/Speedball.app` directly. Use a graphical session with an accelerated SDL renderer.
 
-Speedball starts windowed in 4:3. On the title screen, press the controller’s east button (B on Xbox), **Q**, or **Backspace** to toggle borderless desktop fullscreen without changing the player count. The footer shows the active display mode. Run `./build_and_run.sh --aspect=16:9` to start in widescreen, or press Left/Right in the pause menu to switch aspect ratios without restarting the match.
+Speedball starts windowed in 4:3. On the title screen, press the controller’s east button (B on Xbox), **Q**, or **Backspace** to toggle borderless desktop fullscreen without changing the player count. The footer shows the active display mode. Run `./build_and_run.sh --aspect=16:9` to start in widescreen, or press Left/Right in the pause menu to switch aspect ratios without restarting the match. For a CRT that stretches the picture horizontally, pause in borderless fullscreen and press **Down** to narrow the picture or **Up** to widen it. Each press changes **Fullscreen width** by 1% (70–100%). The preview is live and centered, with no cropping or change in height. Your setting is remembered on this machine; windowed mode is unaffected.
 
 ### Build and release installers
 

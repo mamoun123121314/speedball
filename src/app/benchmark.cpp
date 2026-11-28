@@ -56,7 +56,7 @@ int run_benchmark(const std::filesystem::path& assets, AspectRatio aspect, bool 
     GameLayer game_layer([&](Music music, std::span<const Sound> sounds) {
         if (!audio) audio = std::make_unique<Playback>(assets.parent_path() / "audio");
         audio->update(music, sounds);
-    }, aspect, timed ? std::nullopt : controller_preferences_file());
+    }, aspect, timed ? std::nullopt : preferences_directory());
     Hazel::Layer& layer = timed ? benchmark_layer : static_cast<Hazel::Layer&>(game_layer);
     std::unique_ptr<ArenaView> view;
     std::unique_ptr<TitleScreen> title_view;
@@ -71,7 +71,7 @@ int run_benchmark(const std::filesystem::path& assets, AspectRatio aspect, bool 
     const int status = run_game(layer, window_size_for(aspect), assets.parent_path() / "icon.png", [&](SDL_Renderer& renderer, Size output) {
         const bool borderless = is_borderless(*SDL_RenderGetWindow(&renderer));
         constexpr Size scene_size{arena::width, arena::height};
-        const Rect fit = borderless ? fullscreen_viewport(output, game_layer.aspect_ratio(), scene_size)
+        const Rect fit = borderless ? fullscreen_viewport(output, game_layer.aspect_ratio(), scene_size, game_layer.fullscreen_width_percent())
                                     : fit_viewport(output, scene_size);
         const auto setup = timed ? std::nullopt : game_layer.setup_frame();
         const auto settings = timed ? std::nullopt : game_layer.controller_settings_frame();

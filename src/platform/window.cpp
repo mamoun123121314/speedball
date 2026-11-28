@@ -41,10 +41,16 @@ Rect fit_viewport(Size drawable, Size arena)
     return {(drawable.width - width) / 2, (drawable.height - height) / 2, width, height};
 }
 
-Rect fullscreen_viewport(Size desktop, AspectRatio aspect, Size scene)
+Rect fullscreen_viewport(Size desktop, AspectRatio aspect, Size scene, int width_percent)
 {
     const auto outer = fit_viewport(desktop, window_size_for(aspect));
     auto fit = fit_viewport({outer.width, outer.height}, scene);
+    if (fit.width > 0) {
+        const int percent = std::clamp(width_percent, min_fullscreen_width_percent, max_fullscreen_width_percent);
+        const int width = std::max(1, static_cast<int>((std::int64_t{fit.width} * percent + 50) / 100));
+        fit.x += (fit.width - width) / 2;
+        fit.width = width;
+    }
     fit.x += outer.x;
     fit.y += outer.y;
     return fit;

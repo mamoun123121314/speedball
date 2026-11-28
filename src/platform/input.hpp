@@ -28,7 +28,7 @@ struct LocalInputEvent {
     std::optional<PadButton> pad_button{};
     std::string device_name{};
 };
-std::optional<std::filesystem::path> controller_preferences_file();
+std::optional<std::filesystem::path> preferences_directory();
 using InputSink = std::function<void(LocalInputEvent)>;
 
 class LocalInput {

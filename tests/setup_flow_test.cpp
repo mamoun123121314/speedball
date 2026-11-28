@@ -195,6 +195,39 @@ TEST(JumpCircles, EachJumpLeavesAnIndependentStationaryEffect)
     EXPECT_TRUE(game.frame().jump_circles.empty());
 }
 
+TEST(SetupFlow, PauseAdjustsFullscreenWidthOnePercentAtATimeAndRestoresItOnLaunch)
+{
+    const auto dir = std::filesystem::temp_directory_path() / ("speedball-pause-width-" + std::to_string(std::random_device{}()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    struct Cleanup { std::filesystem::path dir; ~Cleanup() { std::filesystem::remove_all(dir); } } cleanup{dir};
+    GameLayer game({}, AspectRatio::FourByThree, dir);
+    const auto other = pad(42);
+    const auto press = [&](InputId id, LocalButton b) { game.on_input({id,b}); };
+    for (int i = 0; i < 4; ++i) press(keys, LocalButton::Confirm);
+    press(other, LocalButton::Confirm);
+    press(other, LocalButton::Right);
+    press(other, LocalButton::Confirm);
+    press(other, LocalButton::Confirm);
+    press(keys, LocalButton::Start);
+    start_play(game, {keys,other});
+    press(other, LocalButton::Down);
+    press(keys, LocalButton::Start);
+    EXPECT_NE(game.frame().banner.find("100%"), std::string::npos);
+    press(other, LocalButton::Down);
+    game.on_input({other,LocalButton::Down,false});
+    EXPECT_EQ(game.fullscreen_width_percent(), 99);
+    EXPECT_EQ(game.aspect_ratio(), AspectRatio::FourByThree);
+    for (int i = 0; i < 40; ++i) press(other, LocalButton::Down);
+    EXPECT_EQ(game.fullscreen_width_percent(), 70);
+    for (int i = 0; i < 40; ++i) press(keys, LocalButton::Up);
+    EXPECT_EQ(game.fullscreen_width_percent(), 100);
+    press(keys, LocalButton::Down);
+    press(keys, LocalButton::Start);
+    EXPECT_TRUE(game.frame().banner.empty());
+    GameLayer relaunched({}, AspectRatio::FourByThree, dir);
+    EXPECT_EQ(relaunched.fullscreen_width_percent(), 99);
+}
+
 TEST(SetupFlow, PauseCyclesAspectWithoutResumingOrMovingPlayers)
 {
     GameLayer game;
