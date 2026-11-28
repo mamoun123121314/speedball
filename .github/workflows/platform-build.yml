@@ -1,0 +1,108 @@
+name: Platform build, test and installer smoke
+on:
+  workflow_call:
+    inputs:
+      source_sha:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+      upload_installers:
+        required: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  platform:
+    name: ${{ matrix.stage }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - stage: windows-x64
+            runner: windows-2022
+            family: windows
+          - stage: macos-arm64
+            runner: macos-15
+            family: macos
+          - stage: ubuntu-amd64
+            runner: ubuntu-24.04
+            family: linux
+          - stage: debian-arm64
+            runner: ubuntu-24.04-arm
+            family: linux
+          - stage: el9-x86_64
+            runner: ubuntu-24.04
+            family: linux
+    env:
+      SOURCE_SHA: ${{ inputs.source_sha }}
+      RELEASE_VERSION: ${{ inputs.version }}
+      STAGE: ${{ matrix.stage }}
+      SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT: 0x0000/0x0000
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify source and pinned Hazel
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          git submodule update --init -- extern/Hazel
+          git submodule status -- extern/Hazel
+          python -B -m unittest discover -s tests -p test_release_assets.py
+      - name: Install Conan and NSIS (Windows)
+        if: matrix.family == 'windows'
+        shell: pwsh
+        run: |
+          python -m pip install 'conan==2.21.0'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path "${env:ProgramFiles(x86)}/NSIS/makensis.exe")) {
+            choco install nsis -y --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          conan profile detect --exist-ok
+      - name: Build, test and smoke-test NSIS installer
+        if: matrix.family == 'windows'
+        shell: pwsh
+        run: |
+          ./packaging/windows-prototype/build-installer.ps1 -ReleaseCandidate $env:RELEASE_VERSION -OutputDirectory "dist/$env:STAGE"
+          $artifact = (Resolve-Path "dist/$env:STAGE/Speedball-$($env:RELEASE_VERSION)-windows-x64.exe").Path
+          ./packaging/windows-prototype/oem/smoke-installer.ps1 -Installer $artifact -ExpectedVersion $env:RELEASE_VERSION -ResultsDirectory 'build/ci/windows-smoke'
+      - name: Build, test and smoke-test native Apple packages
+        if: matrix.family == 'macos'
+        run: |
+          python -m pip install 'conan==2.21.0'
+          bash packaging/macos/build-and-test.sh "$RELEASE_VERSION" "dist/$STAGE"
+      - name: Build, test and smoke-test Linux package in containers
+        if: matrix.family == 'linux'
+        run: bash packaging/linux/build-and-test.sh "$STAGE" "$RELEASE_VERSION" "dist/$STAGE"
+      - name: Record artifact provenance
+        shell: bash
+        run: python -B packaging/release_assets.py manifest --version "$RELEASE_VERSION" --stage "$STAGE" --sha "$SOURCE_SHA" --directory "dist/$STAGE"
+      - name: Upload verified installer stage
+        if: inputs.upload_installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.stage }}
+          path: dist/${{ matrix.stage }}/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+      - name: Keep Windows installer smoke log
+        if: always() && matrix.family == 'windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-smoke-log
+          path: build/ci/windows-smoke/
+          retention-days: 3
+          if-no-files-found: ignore
