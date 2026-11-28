@@ -85,8 +85,33 @@ protected:
     }
 };
 
+TEST_F(VirtualController, IdenticalPadsReportDistinctIdsAndRawActivity)
+{
+    ASSERT_EQ(events.size(), 4u);
+    EXPECT_EQ(events[0].button, LocalButton::ControllerConnected);
+    EXPECT_EQ(events[1].button, LocalButton::ControllerConnected);
+    EXPECT_FALSE(events[0].device_name.empty());
+    EXPECT_EQ(events[0].device_name, events[1].device_name);
+    EXPECT_NE(events[0].input, events[1].input);
+    events.clear();
+    tap(2, SDL_CONTROLLER_BUTTON_LEFTSHOULDER);
+    ASSERT_EQ(events.size(), 2u);
+    for (auto e : events) {
+        EXPECT_EQ(e.input.instance, pads[2].id);
+        EXPECT_EQ(e.pad_button, PadButton::LeftShoulder);
+    }
+    EXPECT_TRUE(events[0].pressed);
+    EXPECT_FALSE(events[1].pressed);
+    events.clear();
+    ASSERT_EQ(SDL_JoystickDetachVirtual(pads.back().index), 0);
+    pads.back().index = -1;
+    pump();
+    expect_edge(3, LocalButton::Disconnected, true);
+}
+
 TEST_F(VirtualController, MappingAndIsolation)
 {
+    events.clear();
     struct Binding { SDL_GameControllerButton raw; LocalButton action; };
     constexpr Binding buttons[]{
         {SDL_CONTROLLER_BUTTON_A, LocalButton::Confirm}, {SDL_CONTROLLER_BUTTON_B, LocalButton::Back},
@@ -122,6 +147,122 @@ TEST_F(VirtualController, MappingAndIsolation)
             ASSERT_NO_FATAL_FAILURE(expect_edge(p, LocalButton::Left, down));
         }
     }
+}
+
+TEST_F(VirtualController, SettingsIdentifyUnjoinedPadsAndCaptureFromOnePadOnly)
+{
+    GameLayer game;
+    for (auto e : events) game.on_input(e);
+    sink = [&](LocalInputEvent e) { game.on_input(e); };
+    tap(0, SDL_CONTROLLER_BUTTON_Y);
+    ASSERT_TRUE(game.controller_settings_frame());
+    EXPECT_EQ(game.controller_settings_frame()->devices.size(), 4u);
+    tap(0, SDL_CONTROLLER_BUTTON_DPAD_RIGHT); // P2
+    tap(0, SDL_CONTROLLER_BUTTON_A); // Edit jump.
+    tap(2, SDL_CONTROLLER_BUTTON_A); // Identify pad 2.
+    tap(1, SDL_CONTROLLER_BUTTON_LEFTSHOULDER); // Not the selected controller.
+    tap(2, SDL_CONTROLLER_BUTTON_X); // Conflicts with the default power button.
+    EXPECT_EQ(game.controller_settings_frame()->binding_labels[0], "BOTTOM FACE");
+    tap(2, SDL_CONTROLLER_BUTTON_LEFTSHOULDER);
+    EXPECT_EQ(game.controller_settings_frame()->binding_labels[0], "LEFT BUMPER");
+    tap(2, SDL_CONTROLLER_BUTTON_B);
+    EXPECT_FALSE(game.controller_settings_frame());
+    EXPECT_TRUE(game.setup_frame()->title);
+}
+
+TEST_F(VirtualController, RemappedJumpFollowsPlayerNumberAfterTeamOrderingAndReplacement)
+{
+    GameLayer game;
+    for (auto e : events) game.on_input(e);
+    sink = [&](LocalInputEvent e) { game.on_input(e); };
+    tap(0, SDL_CONTROLLER_BUTTON_Y);
+    tap(0, SDL_CONTROLLER_BUTTON_A); // P1 Jump.
+    tap(0, SDL_CONTROLLER_BUTTON_A); // Identify P1's editing pad.
+    tap(0, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER);
+    tap(0, SDL_CONTROLLER_BUTTON_B);
+    tap(0, SDL_CONTROLLER_BUTTON_START);
+    tap(0, SDL_CONTROLLER_BUTTON_A); // P1 joins Green (simulation index 1).
+    tap(0, SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
+    tap(0, SDL_CONTROLLER_BUTTON_A);
+    tap(0, SDL_CONTROLLER_BUTTON_A);
+    for (int i = 0; i < 3; ++i) tap(1, SDL_CONTROLLER_BUTTON_A); // P2 joins Purple.
+    tap(0, SDL_CONTROLLER_BUTTON_START);
+    tap(0, SDL_CONTROLLER_BUTTON_A);
+    tap(1, SDL_CONTROLLER_BUTTON_A);
+    game.OnUpdate(1.f);
+    ASSERT_FALSE(game.setup_frame());
+    ASSERT_EQ(game.frame().seats[1].player_number, 1);
+    tap(0, SDL_CONTROLLER_BUTTON_A);
+    game.OnUpdate(.05f);
+    EXPECT_TRUE(game.frame().jump_circles.empty());
+    tap(0, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER);
+    game.OnUpdate(.05f);
+    ASSERT_EQ(game.frame().jump_circles.size(), 1u);
+    EXPECT_TRUE(game.frame().jump_circles.back().right_team);
+
+    game.on_input({{InputKind::Controller, pads[0].id}, LocalButton::Disconnected});
+    tap(3, SDL_CONTROLLER_BUTTON_A);
+    tap(3, SDL_CONTROLLER_BUTTON_START);
+    tap(3, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER);
+    game.OnUpdate(.05f);
+    ASSERT_EQ(game.frame().jump_circles.size(), 2u);
+    EXPECT_TRUE(game.frame().jump_circles.back().right_team);
+}
+
+TEST_F(VirtualController, PauseSettingsCancelAndHeldButtonDoNotLeakIntoPlay)
+{
+    GameLayer game;
+    for (auto e : events) game.on_input(e);
+    sink = [&](LocalInputEvent e) { game.on_input(e); };
+    const InputId keys{InputKind::Keyboard, 0};
+    const auto key = [&](LocalButton b) { game.on_input({keys,b}); };
+    tap(0, SDL_CONTROLLER_BUTTON_START);
+    for (int i = 0; i < 3; ++i) tap(0, SDL_CONTROLLER_BUTTON_A);
+    key(LocalButton::Confirm);
+    key(LocalButton::Right);
+    key(LocalButton::Confirm);
+    key(LocalButton::Confirm);
+    tap(0, SDL_CONTROLLER_BUTTON_START);
+    tap(0, SDL_CONTROLLER_BUTTON_A);
+    key(LocalButton::Confirm);
+    game.OnUpdate(1.f);
+    tap(0, SDL_CONTROLLER_BUTTON_START);
+    tap(0, SDL_CONTROLLER_BUTTON_Y);
+    ASSERT_TRUE(game.controller_settings_frame());
+    tap(0, SDL_CONTROLLER_BUTTON_DPAD_RIGHT); // P2 uses a keyboard.
+    tap(0, SDL_CONTROLLER_BUTTON_A);
+    EXPECT_FALSE(game.controller_settings_frame()->capturing);
+    tap(0, SDL_CONTROLLER_BUTTON_DPAD_LEFT);
+    tap(0, SDL_CONTROLLER_BUTTON_A);
+    ASSERT_TRUE(game.controller_settings_frame()->capturing);
+    tap(0, SDL_CONTROLLER_BUTTON_START);
+    ASSERT_TRUE(game.controller_settings_frame());
+    EXPECT_FALSE(game.controller_settings_frame()->capturing);
+    EXPECT_TRUE(game.frame().banner.starts_with("PAUSED"));
+
+    tap(0, SDL_CONTROLLER_BUTTON_A);
+    button(0, SDL_CONTROLLER_BUTTON_LEFTSHOULDER, true);
+    ASSERT_EQ(game.controller_settings_frame()->binding_labels[0], "LEFT BUMPER");
+    tap(0, SDL_CONTROLLER_BUTTON_B);
+    EXPECT_FALSE(game.controller_settings_frame());
+    EXPECT_TRUE(game.frame().banner.starts_with("PAUSED"));
+    tap(0, SDL_CONTROLLER_BUTTON_START);
+    button(0, SDL_CONTROLLER_BUTTON_LEFTSHOULDER, false);
+    game.OnUpdate(.05f);
+    EXPECT_TRUE(game.frame().jump_circles.empty());
+    tap(0, SDL_CONTROLLER_BUTTON_LEFTSHOULDER);
+    game.OnUpdate(.05f);
+    EXPECT_EQ(game.frame().jump_circles.size(), 1u);
+
+    tap(0, SDL_CONTROLLER_BUTTON_START);
+    tap(0, SDL_CONTROLLER_BUTTON_Y);
+    tap(0, SDL_CONTROLLER_BUTTON_A);
+    ASSERT_TRUE(game.controller_settings_frame()->capturing);
+    game.on_input({{InputKind::Controller, pads[0].id}, LocalButton::Disconnected});
+    ASSERT_TRUE(game.controller_settings_frame());
+    EXPECT_FALSE(game.controller_settings_frame()->capturing);
+    EXPECT_EQ(game.controller_settings_frame()->devices.size(), 3u);
+    EXPECT_TRUE(game.frame().banner.starts_with("P1 DISCONNECTED"));
 }
 
 TEST_F(VirtualController, FourPadsStartTwoVsTwo)

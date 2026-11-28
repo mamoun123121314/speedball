@@ -2,6 +2,9 @@
 
 #include <functional>
 #include <memory>
+#include <filesystem>
+#include <optional>
+#include <string>
 
 union SDL_Event;
 
@@ -13,8 +16,19 @@ struct InputId {
     int instance{};
     bool operator==(const InputId&) const = default;
 };
-enum class LocalButton { Left, Right, Up, Down, Confirm, Back, Start, Pause, Power, Disconnected };
-struct LocalInputEvent { InputId input; LocalButton button; bool pressed{true}; };
+enum class LocalButton { Left, Right, Up, Down, Confirm, Back, Start, Pause, Power, Disconnected,
+                         ControllerConnected, ControllerSettings, Unmapped };
+enum class PadButton { South, East, West, North, LeftShoulder, RightShoulder, LeftStick, RightStick,
+                       Back, Guide, Start, DpadLeft, DpadRight, DpadUp, DpadDown,
+                       Misc, Paddle1, Paddle2, Paddle3, Paddle4, Touchpad, Count };
+struct LocalInputEvent {
+    InputId input;
+    LocalButton button;
+    bool pressed{true};
+    std::optional<PadButton> pad_button{};
+    std::string device_name{};
+};
+std::optional<std::filesystem::path> controller_preferences_file();
 using InputSink = std::function<void(LocalInputEvent)>;
 
 class LocalInput {

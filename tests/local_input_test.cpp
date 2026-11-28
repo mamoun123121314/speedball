@@ -88,15 +88,18 @@ TEST(LocalInput, VirtualControllerDispatchUsesInstanceId)
     event.type = SDL_CONTROLLERDEVICEREMOVED;
     event.cdevice.which = instance;
     input.dispatch(event, record);
-    ASSERT_EQ(events.size(), 4u);
+    ASSERT_EQ(events.size(), 5u);
+    EXPECT_EQ(events[0].button, LocalButton::ControllerConnected);
     EXPECT_EQ(events[0].input, (InputId{InputKind::Controller, instance}));
-    EXPECT_EQ(events[0].button, LocalButton::Confirm);
-    EXPECT_EQ(events[1].input, events[0].input);
-    EXPECT_EQ(events[1].button, LocalButton::Power);
-    EXPECT_TRUE(events[1].pressed);
+    EXPECT_EQ(events[1].button, LocalButton::Confirm);
+    EXPECT_EQ(events[1].pad_button, PadButton::South);
+    EXPECT_EQ(events[2].input, events[0].input);
     EXPECT_EQ(events[2].button, LocalButton::Power);
-    EXPECT_FALSE(events[2].pressed);
-    EXPECT_EQ(events[3].button, LocalButton::Disconnected);
+    EXPECT_TRUE(events[2].pressed);
+    EXPECT_EQ(events[3].button, LocalButton::Power);
+    EXPECT_EQ(events[3].pad_button, PadButton::West);
+    EXPECT_FALSE(events[3].pressed);
+    EXPECT_EQ(events[4].button, LocalButton::Disconnected);
 }
 
 }

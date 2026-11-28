@@ -4,6 +4,7 @@
 #include "match/match_clock.hpp"
 #include "view/arena_view.hpp"
 #include "app/double_tap.hpp"
+#include "app/controller_settings.hpp"
 #include "audio/cues.hpp"
 #include <functional>
 #include <span>
@@ -15,11 +16,13 @@ using AudioSink = std::function<void(Music, std::span<const Sound>)>;
 
 class GameLayer final : public Hazel::Layer {
 public:
-    explicit GameLayer(AudioSink audio = {}, AspectRatio aspect = AspectRatio::FourByThree);
+    explicit GameLayer(AudioSink audio = {}, AspectRatio aspect = AspectRatio::FourByThree,
+                       std::optional<std::filesystem::path> bindings_file = {});
     void OnEvent(Hazel::Event& event) override;
     void OnUpdate(Hazel::Timestep elapsed) override;
     ArenaFrame frame() const;
     std::optional<SetupFrame> setup_frame() const;
+    std::optional<ControllerSettingsFrame> controller_settings_frame() const;
     void on_input(LocalInputEvent event);
     AspectRatio aspect_ratio() const { return aspect_; }
     double title_elapsed_ms() const { return title_elapsed_ms_; }
@@ -27,8 +30,10 @@ public:
 private:
     void start_match();
     void clear_inputs();
+    ControllerSlots controller_slots() const;
     AudioSink audio_;
     AspectRatio aspect_;
+    ControllerSettings controller_settings_;
     LobbyState lobby_;
     double title_elapsed_ms_{};
     std::optional<Lineup> lineup_, pending_;

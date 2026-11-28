@@ -89,12 +89,30 @@ After adding or replacing soundtrack MP3s, regenerate the shipped measurements w
 | Keyboard layout 2 | Arrow keys | Enter | Backspace | Right Shift |
 | Controller | D-pad / left stick | South button (A on Xbox) | East button (B on Xbox) | Start |
 
-Each player joins with their own input. Choose Purple or Green, then lock a character. Duplicate picks are allowed. Once both teams are full and locked, press **Start** to open the map vote. Each player starts on Default. Browse the six arena previews with Left/Right, Confirm to lock a vote, or Back to unlock it before everyone confirms. The map with the most votes wins; ties are drawn randomly among the tied leaders. A 2v2 match needs at least two controllers if both keyboard layouts are used.
+### Connect multiple controllers
 
-In a match, move with A / D, Left / Right, or the controller D-pad / left stick. Jump with W, Up, or the controller south button. Double-tap S, Down, or controller down in midair to dive. Double-tap either horizontal direction to dash on the ground or in midair. Dash sideways into a resting ball to pop it straight up by about one and a half character heights. Escape or your Start binding toggles pause. If a controller is removed, use Confirm on an unassigned input to fill the named seat, then Start to resume. After three goals, Confirm plays a rematch with the same lineup and map; Back returns to the lobby.
+1. Connect each controller to the **same computer**. Plug in a USB data cable or put the controller in pairing mode and add it in your operating system’s Bluetooth settings (macOS: **System Settings → Bluetooth**; Windows: **Settings → Bluetooth & devices** or **Devices** on Windows 10; Linux: your desktop’s Bluetooth settings). Pair one controller at a time and make sure each shows as connected. Leave all controllers connected while you play.
+2. On the Speedball title screen, select **1v1** for two players or **2v2** for four, then press **Start** or **Confirm** to open the lobby. Opening the lobby does not join a player.
+3. In the lobby, press **Confirm once on each controller** to claim a separate player slot. Confirm is the bottom face button: **A** on Xbox or **Cross (×)** on PlayStation. Check that each press adds a different player number (`P1`–`P4`). You can mix controllers with the two keyboard layouts; for example, 2v2 works with four controllers or two controllers plus both keyboard layouts.
+
+If a controller doesn’t join, check that it’s connected to the computer and that Speedball has focus. Try a USB data cable if Bluetooth pairing is unreliable. If a controller drops during a match, reconnect it (or connect a spare), press **Confirm** on that unassigned controller to reclaim the missing slot, then press **Start** to resume once all slots are filled.
+
+### Controller Settings
+
+From the title screen or while paused, press **F1** or the controller's **top face button** (Y on Xbox, Triangle on PlayStation). The connection list shows every controller Speedball detects; press a button to identify its row, even if it has not joined a match.
+
+Use Left/Right to choose `P1`–`P4` and Up/Down to select **Jump**, **Heating Up**, or **Reset to defaults**. Press Confirm to edit, then press a face button, bumper, or stick click on the selected player's controller. On the title screen, press a button first to identify the controller you're using to edit. Press Escape or Start to cancel a capture.
+
+Changes are saved by **player slot**, not by physical controller: a replacement controller for `P2` uses `P2`'s bindings. Keyboard and menu controls do not change. Closing settings from pause leaves the match paused.
+
+### Start a match
+
+Each player chooses Purple or Green, then locks a character. Duplicate picks are allowed. Once both teams are full and locked, press **Start** to open the map vote. Each player starts on Default. Browse the six arena previews with Left/Right, Confirm to lock a vote, or Back to unlock it before everyone confirms. The map with the most votes wins; ties are drawn randomly among the tied leaders.
+
+In a match, move with A / D, Left / Right, or the controller D-pad / left stick. Jump with W, Up, or the controller's bottom face button by default. Double-tap S, Down, or controller down in midair to dive. Double-tap either horizontal direction to dash on the ground or in midair. Dash sideways into a resting ball to pop it straight up by about one and a half character heights. Escape or your Start binding toggles pause. After three goals, Confirm plays a rematch with the same lineup and map; Back returns to the lobby.
 
 See the [design](docs/superpowers/specs/2026-11-27-speedball-design.md) and [implementation plan](docs/superpowers/plans/2026-11-27-speedball.md).
 
 ## Heating Up
 
-Score two goals in a row with the same player to light that player's flame. Tap `F` (WASD layout), `/` or keypad `0` (arrow layout), or the controller's west face button to spend the charge and ignite. Catch the ball within **5 seconds**, then tap again within **10 seconds** to fire along the sweeping arrow on release. Each player can activate this once per match.
+Score two goals in a row with the same player to light that player's flame. Tap `F` (WASD layout), `/` or keypad `0` (arrow layout), or the controller's left face button (default) to spend the charge and ignite. Catch the ball within **5 seconds**, then tap again within **10 seconds** to fire along the sweeping arrow on release. Each player can activate this once per match.

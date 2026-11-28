@@ -122,6 +122,7 @@ void TitleScreen::draw(Size output, double elapsed_ms, Mode mode)
     text(255, 170, ">", white);
     text(273, 170, "D-pad", dim);
     text(160, 174, "[press start / enter]", white);
+    text(36, 175, "F1/TOP: PADS", white);
 }
 
 }

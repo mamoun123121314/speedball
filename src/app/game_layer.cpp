@@ -6,8 +6,8 @@
 
 namespace speedball {
 
-GameLayer::GameLayer(AudioSink audio, AspectRatio aspect)
-    : Hazel::Layer("Speedball"), audio_(std::move(audio)), aspect_(aspect) {}
+GameLayer::GameLayer(AudioSink audio, AspectRatio aspect, std::optional<std::filesystem::path> bindings_file)
+    : Hazel::Layer("Speedball"), audio_(std::move(audio)), aspect_(aspect), controller_settings_(std::move(bindings_file)) {}
 
 void GameLayer::clear_inputs()
 {
@@ -18,6 +18,7 @@ void GameLayer::clear_inputs()
     horizontal_taps_ = {};
     down_taps_ = {};
     power_edges_ = {};
+    controller_settings_.clear_gameplay_edges();
     clear_power_taps(match_);
 }
 
@@ -50,9 +51,41 @@ std::optional<SetupFrame> GameLayer::setup_frame() const
     return make_setup_frame(lobby_);
 }
 
+ControllerSlots GameLayer::controller_slots() const
+{
+    ControllerSlots slots{};
+    if (lineup_) {
+        for (int i = 0; i < match_.seat_count; ++i) {
+            const auto& seat = lineup_->seats[i];
+            slots[seat.player-1] = {seat.input, vacant_[i]};
+        }
+    } else {
+        for (std::size_t i = 0; i < slots.size(); ++i) slots[i].input = lobby_.seats[i].input;
+    }
+    return slots;
+}
+
+std::optional<ControllerSettingsFrame> GameLayer::controller_settings_frame() const
+{
+    if (!controller_settings_.is_open()) return {};
+    return controller_settings_.frame(controller_slots(), lineup_.has_value());
+}
+
 void GameLayer::on_input(LocalInputEvent event)
 {
     using Button = LocalButton;
+    const bool fresh_press = controller_settings_.observe(event);
+    if (controller_settings_.is_open() && event.button != Button::Disconnected) {
+        controller_settings_.on_input(event, controller_slots(), lineup_.has_value(), fresh_press);
+        if (!controller_settings_.is_open()) clear_inputs();
+        return;
+    }
+    if (event.button == Button::ControllerSettings && event.pressed && (!event.pad_button || fresh_press) &&
+        ((!lineup_ && lobby_.title) || (lineup_ && match_.paused && match_.phase != Phase::GameOver))) {
+        clear_inputs();
+        controller_settings_.open();
+        return;
+    }
     if (!lineup_) {
         if (!event.pressed) return;
         std::optional<MenuAction> action;
@@ -131,6 +164,10 @@ void GameLayer::on_input(LocalInputEvent event)
             direction_[seat][event.button == Button::Right] = false;
         return;
     }
+    if (const auto edge = controller_settings_.gameplay_edge(seats[seat].player, event, fresh_press)) {
+        if (edge->action == ControllerAction::Jump) jumps_[seat] = true;
+        else power_edges_[seat].push_back(edge->pressed ? PowerEdge::Press : PowerEdge::Release);
+    }
     switch (event.button) {
     case Button::Left: case Button::Right: {
         const bool right = event.button == Button::Right;
@@ -146,11 +183,9 @@ void GameLayer::on_input(LocalInputEvent event)
     case Button::Up:
         if (event.input.kind == InputKind::Keyboard && event.pressed) jumps_[seat] = true;
         break;
-    case Button::Confirm:
-        if (event.input.kind == InputKind::Controller && event.pressed) jumps_[seat] = true;
-        break;
     case Button::Power:
-        power_edges_[seat].push_back(event.pressed ? PowerEdge::Press : PowerEdge::Release);
+        if (event.input.kind == InputKind::Keyboard)
+            power_edges_[seat].push_back(event.pressed ? PowerEdge::Press : PowerEdge::Release);
         break;
     case Button::Down:
         if (event.pressed) dives_[seat] |= down_taps_[seat].press(DoubleTap::Clock::now());
@@ -161,6 +196,7 @@ void GameLayer::on_input(LocalInputEvent event)
 
 void GameLayer::OnUpdate(Hazel::Timestep elapsed)
 {
+    controller_settings_.advance(elapsed.GetSeconds());
     if (!lineup_) {
         if (pending_ && (reveal_remaining_ -= elapsed.GetSeconds()) <= 0) {
             lineup_ = std::exchange(pending_, {});
@@ -195,6 +231,7 @@ void GameLayer::OnUpdate(Hazel::Timestep elapsed)
             quote_.reset();
         }
         if (event.kind == EventKind::GoalCrossing) {
+            controller_settings_.clear_gameplay_edges();
             down_taps_ = {};
             horizontal_taps_ = {};
             quote_ = match_.winner ? std::nullopt : pick_goal_quote(match_, roster_, event.side, quote_rng_);
@@ -233,8 +270,8 @@ ArenaFrame GameLayer::frame() const
         result.banner = "P" + std::to_string(missing) + " DISCONNECTED\nCONFIRM TO REJOIN";
     } else if (match_.paused) {
         result.banner = aspect_ == AspectRatio::FourByThree
-            ? "PAUSED\nASPECT: < 4:3 >\nLEFT / RIGHT CHANGE\nESC / START RESUME"
-            : "PAUSED\nASPECT: < 16:9 >\nLEFT / RIGHT CHANGE\nESC / START RESUME";
+            ? "PAUSED\nASPECT: < 4:3 >\nLEFT / RIGHT CHANGE\nESC / START RESUME\nF1 / TOP FACE: CONTROLLERS"
+            : "PAUSED\nASPECT: < 16:9 >\nLEFT / RIGHT CHANGE\nESC / START RESUME\nF1 / TOP FACE: CONTROLLERS";
     } else if (over || (dissolving && death_elapsed >= death_animation_ticks)) {
         result.banner_drip = over ? 1.f : static_cast<float>(death_elapsed - death_animation_ticks) / (final_goal ? final_message_ticks : death_message_ticks);
         if (match_.winner) {

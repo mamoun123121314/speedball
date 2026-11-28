@@ -31,6 +31,7 @@ std::optional<LocalInputEvent> keyboard_button(SDL_Keycode key, bool pressed)
     case SDLK_BACKSPACE: return LocalInputEvent{{InputKind::Keyboard, 1}, Button::Back, pressed};
     case SDLK_SLASH: case SDLK_KP_0: return LocalInputEvent{{InputKind::Keyboard, 1}, Button::Power, pressed};
     case SDLK_RSHIFT: return LocalInputEvent{{InputKind::Keyboard, 1}, Button::Start, pressed};
+    case SDLK_F1: return LocalInputEvent{{InputKind::Keyboard, -1}, Button::ControllerSettings, pressed};
     case SDLK_ESCAPE: return LocalInputEvent{{InputKind::Keyboard, -1}, Button::Pause, pressed};
     default: return {};
     }
@@ -50,6 +51,13 @@ struct LocalInput::Impl {
 LocalInput::LocalInput() : impl_(std::make_unique<Impl>()) {}
 LocalInput::~LocalInput() = default;
 
+std::optional<std::filesystem::path> controller_preferences_file()
+{
+    const std::unique_ptr<char, decltype(&SDL_free)> path(SDL_GetPrefPath("Speedball", "Speedball"), SDL_free);
+    if (!path) return {};
+    return std::filesystem::u8path(path.get()) / "controller-bindings.json";
+}
+
 void LocalInput::dispatch(const SDL_Event& event, const InputSink& sink)
 {
     if (!sink) return;
@@ -66,7 +74,11 @@ void LocalInput::dispatch(const SDL_Event& event, const InputSink& sink)
         Impl::Handle handle(SDL_GameControllerOpen(event.cdevice.which), SDL_GameControllerClose);
         if (handle) {
             const SDL_JoystickID id = SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(handle.get()));
-            if (id >= 0) impl_->controllers.try_emplace(id, Impl::Controller{std::move(handle)});
+            const char* name = SDL_GameControllerName(handle.get());
+            if (id >= 0 && !impl_->controllers.contains(id)) {
+                impl_->controllers.try_emplace(id, Impl::Controller{std::move(handle)});
+                sink({{InputKind::Controller, id}, Button::ControllerConnected, true, {}, name ? name : "Controller"});
+            }
         }
         return;
     }
@@ -83,11 +95,12 @@ void LocalInput::dispatch(const SDL_Event& event, const InputSink& sink)
     const InputId source{InputKind::Controller, id};
     auto& pad = it->second;
     constexpr std::array directions{Button::Left, Button::Right, Button::Up, Button::Down};
-    const auto directional = [&](int i, bool& source_state, bool pressed) {
+    const auto directional = [&](int i, bool& source_state, bool pressed, std::optional<PadButton> raw = {}) {
         const bool before = pad.dpad[i] || pad.stick[i];
         source_state = pressed;
         const bool after = pad.dpad[i] || pad.stick[i];
-        if (before != after) sink({source, directions[i], after});
+        if (before != after) sink({source, directions[i], after, raw});
+        else if (raw) sink({source, Button::Unmapped, pressed, raw});
     };
     if (axis) {
         const int value = event.caxis.value;
@@ -99,15 +112,29 @@ void LocalInput::dispatch(const SDL_Event& event, const InputSink& sink)
         return;
     }
     const bool pressed = event.type == SDL_CONTROLLERBUTTONDOWN;
+    using enum PadButton;
     switch (event.cbutton.button) {
-    case SDL_CONTROLLER_BUTTON_DPAD_LEFT: directional(0, pad.dpad[0], pressed); break;
-    case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: directional(1, pad.dpad[1], pressed); break;
-    case SDL_CONTROLLER_BUTTON_DPAD_UP: directional(2, pad.dpad[2], pressed); break;
-    case SDL_CONTROLLER_BUTTON_DPAD_DOWN: directional(3, pad.dpad[3], pressed); break;
-    case SDL_CONTROLLER_BUTTON_A: sink({source, Button::Confirm, pressed}); break;
-    case SDL_CONTROLLER_BUTTON_X: sink({source, Button::Power, pressed}); break;
-    case SDL_CONTROLLER_BUTTON_B: sink({source, Button::Back, pressed}); break;
-    case SDL_CONTROLLER_BUTTON_START: sink({source, Button::Start, pressed}); break;
+    case SDL_CONTROLLER_BUTTON_DPAD_LEFT: directional(0, pad.dpad[0], pressed, DpadLeft); break;
+    case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: directional(1, pad.dpad[1], pressed, DpadRight); break;
+    case SDL_CONTROLLER_BUTTON_DPAD_UP: directional(2, pad.dpad[2], pressed, DpadUp); break;
+    case SDL_CONTROLLER_BUTTON_DPAD_DOWN: directional(3, pad.dpad[3], pressed, DpadDown); break;
+    case SDL_CONTROLLER_BUTTON_A: sink({source, Button::Confirm, pressed, South}); break;
+    case SDL_CONTROLLER_BUTTON_B: sink({source, Button::Back, pressed, East}); break;
+    case SDL_CONTROLLER_BUTTON_X: sink({source, Button::Power, pressed, West}); break;
+    case SDL_CONTROLLER_BUTTON_Y: sink({source, Button::ControllerSettings, pressed, North}); break;
+    case SDL_CONTROLLER_BUTTON_START: sink({source, Button::Start, pressed, Start}); break;
+    case SDL_CONTROLLER_BUTTON_BACK: sink({source, Button::Unmapped, pressed, Back}); break;
+    case SDL_CONTROLLER_BUTTON_GUIDE: sink({source, Button::Unmapped, pressed, Guide}); break;
+    case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: sink({source, Button::Unmapped, pressed, LeftShoulder}); break;
+    case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: sink({source, Button::Unmapped, pressed, RightShoulder}); break;
+    case SDL_CONTROLLER_BUTTON_LEFTSTICK: sink({source, Button::Unmapped, pressed, LeftStick}); break;
+    case SDL_CONTROLLER_BUTTON_RIGHTSTICK: sink({source, Button::Unmapped, pressed, RightStick}); break;
+    case SDL_CONTROLLER_BUTTON_MISC1: sink({source, Button::Unmapped, pressed, Misc}); break;
+    case SDL_CONTROLLER_BUTTON_PADDLE1: sink({source, Button::Unmapped, pressed, Paddle1}); break;
+    case SDL_CONTROLLER_BUTTON_PADDLE2: sink({source, Button::Unmapped, pressed, Paddle2}); break;
+    case SDL_CONTROLLER_BUTTON_PADDLE3: sink({source, Button::Unmapped, pressed, Paddle3}); break;
+    case SDL_CONTROLLER_BUTTON_PADDLE4: sink({source, Button::Unmapped, pressed, Paddle4}); break;
+    case SDL_CONTROLLER_BUTTON_TOUCHPAD: sink({source, Button::Unmapped, pressed, Touchpad}); break;
     default: break;
     }
 }
