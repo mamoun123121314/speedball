@@ -16,11 +16,17 @@ constexpr std::array sound_files{"sfx/player-jump.wav", "sfx/player-ball-hit.wav
 constexpr std::array music_files{
     "title_audio.mp3", "music/Meteora Full Album - Linkin Park - 8 bit Edit [XLR3-wbITqg].mp3", "game_over_audio.mp3"};
 
-Mix_Music* load_music(const std::filesystem::path& path)
+std::string audio_path_utf8(const std::filesystem::path& path)
 {
     const auto utf8 = path.u8string();
-    auto* track = Mix_LoadMUS(reinterpret_cast<const char*>(utf8.c_str()));
-    if (!track) std::cerr << path.string() << ": " << Mix_GetError() << '\n';
+    return {reinterpret_cast<const char*>(utf8.data()), utf8.size()};
+}
+
+Mix_Music* load_music(const std::filesystem::path& path)
+{
+    const auto utf8 = audio_path_utf8(path);
+    auto* track = Mix_LoadMUS(utf8.c_str());
+    if (!track) std::cerr << utf8 << ": " << Mix_GetError() << '\n';
     return track;
 }
 }
@@ -31,7 +37,7 @@ void check_audio_assets(const std::filesystem::path& root)
         for (const char* filename : files) {
             const auto path = root / filename;
             if (!std::filesystem::is_regular_file(path) || std::filesystem::file_size(path) == 0)
-                throw std::runtime_error("Missing or empty audio asset: " + path.string());
+                throw std::runtime_error("Missing or empty audio asset: " + audio_path_utf8(path));
         }
 }
 
@@ -83,11 +89,11 @@ Playback::Playback(const std::filesystem::path& root) : impl_(std::make_unique<I
     constexpr std::array volumes{56, 70, 49};
     for (std::size_t i = 0; i < sound_files.size(); ++i) {
         const auto path = root / sound_files[i];
-        const auto utf8 = path.u8string();
+        const auto utf8 = audio_path_utf8(path);
         auto& sound = impl_->sounds[i];
-        sound.reset(Mix_LoadWAV(reinterpret_cast<const char*>(utf8.c_str())));
+        sound.reset(Mix_LoadWAV(utf8.c_str()));
         if (sound) Mix_VolumeChunk(sound.get(), volumes[i]);
-        else std::cerr << path.string() << ": " << Mix_GetError() << '\n';
+        else std::cerr << utf8 << ": " << Mix_GetError() << '\n';
     }
     impl_->mp3_available = (codecs & MIX_INIT_MP3) != 0;
     if (impl_->mp3_available) {
@@ -138,7 +144,7 @@ void Playback::update(Music music, std::span<const Sound> sounds)
                     if (!track) continue;
                     Mix_VolumeMusic(volume);
                     if (Mix_PlayMusic(track.get(), 0) == 0) break;
-                    std::cerr << path.string() << ": " << Mix_GetError() << '\n';
+                    std::cerr << audio_path_utf8(path) << ": " << Mix_GetError() << '\n';
                     track.reset();
                 }
                 impl_->match_tracks_failed = !track;
