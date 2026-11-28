@@ -152,7 +152,7 @@ TEST(Rally, LandingOnFloorOrPlatformClearsTheHitChain)
     }
 }
 
-TEST(Rally, BallFloatsAndSideHitsHaveUpwardLift)
+TEST(Rally, BallFloatsAndShoulderHitsHaveUpwardLift)
 {
     auto match = make_match(Mode::OneVsOne);
     match.ball.position = {160, 90};
@@ -161,21 +161,46 @@ TEST(Rally, BallFloatsAndSideHitsHaveUpwardLift)
     EXPECT_GT(match.ball.velocity.y, -4.f);
     match.players[0].position = {130, 80};
     match.players[0].velocity = {65, 0};
-    match.ball.position = {139, 80};
+    match.ball.position = {139, 91};
     match.ball.velocity = {};
     ASSERT_EQ(count(step(match, {{{1, false}}}), EventKind::Impact), 1);
     EXPECT_GT(match.ball.velocity.y, 10);
     EXPECT_GT(match.ball.velocity.x, 0);
 }
 
-TEST(Rally, ShallowHitAngleIsFifteenPercentSteeper)
+TEST(Rally, LowerBodySideHitAnglesDownward)
 {
     auto match = make_match(Mode::OneVsOne);
     match.players[0].position = {130,80};
     match.players[0].velocity = {65,0};
-    match.ball.position = {139,80};
+    match.ball.position = {139,79};
     ASSERT_EQ(count(step(match, {{{1,false}}}), EventKind::Impact), 1);
-    EXPECT_NEAR(std::atan2(match.ball.velocity.y, match.ball.velocity.x), std::atan(.24f) * 1.15f, .001f);
+    EXPECT_GT(match.ball.velocity.x, 0);
+    EXPECT_LT(match.ball.velocity.y, -10);
+}
+
+TEST(Rally, ExpandedHeadAndWaistContactsLaunchInDifferentDirections)
+{
+    for (const float facing : {-1.f, 1.f}) {
+        auto waist = make_match(Mode::OneVsOne);
+        waist.players[0] = {{120,85}, {facing*120,0}, {5,7}};
+        waist.ball = {{120 + facing*12,90}, {}, {4,4}};
+        ASSERT_EQ(count(step(waist, {}), EventKind::Impact), 1);
+        EXPECT_GT(waist.ball.velocity.x * facing, 0);
+        EXPECT_NEAR(waist.ball.velocity.y, 0, .01f);
+
+        auto head = make_match(Mode::OneVsOne);
+        head.players[0] = {{120,85}, {facing*120,0}, {5,7}};
+        head.ball = {{120 + facing*12,103}, {}, {4,4}};
+        ASSERT_EQ(count(step(head, {}), EventKind::Impact), 1);
+        EXPECT_GT(head.ball.velocity.y, std::abs(head.ball.velocity.x));
+    }
+    auto top = make_match(Mode::OneVsOne);
+    top.players[0].position = {120,85};
+    top.ball = {{120,107}, {0,-120}, {4,4}};
+    EXPECT_EQ(count(step(top, {}), EventKind::Impact), 1);
+    EXPECT_GT(top.ball.velocity.y, 0);
+    EXPECT_FLOAT_EQ(top.ball.velocity.x, 0);
 }
 
 TEST(Rally, DiveReversesAscentAndPreservesHorizontalMomentum)
@@ -206,6 +231,47 @@ TEST(Rally, DirectionalDashBoostsBothWaysWithoutChangingVerticalMovement)
             EXPECT_GT(dashed.players[0].velocity.x * direction, 120);
             EXPECT_FLOAT_EQ(dashed.players[0].velocity.y, normal.players[0].velocity.y);
         }
+    }
+}
+
+TEST(Rally, SideDashPopsASettledBallStraightUpByOneAndAHalfCharacterHeights)
+{
+    for (const bool platform : {false, true}) {
+        for (const int direction : {-1, 1}) {
+            auto match = make_match(Mode::OneVsOne);
+            const float x = platform ? 160.f : 130.f;
+            const float ground = platform ? arena::platforms.front().top : arena::field.bottom;
+            match.ball = {{x, ground+4}, {}, {4,4}, true};
+            match.players[0] = {{x-16*direction, ground+7}, {}, {5,7}, true};
+            std::array<SeatAction, 4> actions{{{static_cast<float>(direction), false, false, direction}}};
+            EXPECT_EQ(count(step(match, actions), EventKind::Impact), 0);
+            actions[0].dash = 0;
+            bool hit = false;
+            for (int i = 0; i < 8 && !hit; ++i) hit = count(step(match, actions), EventKind::Impact) == 1;
+            ASSERT_TRUE(hit);
+            EXPECT_FLOAT_EQ(match.ball.velocity.x, 0);
+            EXPECT_GT(match.ball.velocity.y, 0);
+            const float start_y = match.ball.position.y;
+            float apex = start_y;
+            for (int i = 0; i < 50 && match.ball.velocity.y > 0; ++i) {
+                step(match, {});
+                apex = std::max(apex, match.ball.position.y);
+                EXPECT_FLOAT_EQ(match.ball.position.x, x);
+            }
+            EXPECT_NEAR(apex - start_y, 1.5f * 25.f, .1f);
+        }
+    }
+}
+
+TEST(Rally, WalkingIntoRestingBallAndDashingIntoMovingBallStillHitNormally)
+{
+    for (const bool dash : {false, true}) {
+        auto match = make_match(Mode::OneVsOne);
+        match.players[0] = {{120,19}, {75,0}, {5,7}, true};
+        match.ball = {{129,16}, {dash ? 26.f : 0.f, 0}, {4,4}, true};
+        const auto events = step(match, {{{1,false,false,dash ? 1 : 0}}});
+        ASSERT_EQ(count(events, EventKind::Impact), 1);
+        EXPECT_GT(match.ball.velocity.x, 10);
     }
 }
 

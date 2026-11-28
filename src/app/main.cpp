@@ -18,7 +18,7 @@ int main(int argc, char** argv)
         if (!base) throw std::runtime_error(SDL_GetError());
         const auto assets = std::filesystem::path(base.get()) / "sprites";
         bool timed = false;
-        speedball::Size window{960,540};
+        auto aspect = speedball::AspectRatio::FourByThree;
         for (int i = 1; i < argc; ++i) {
             const std::string_view arg = argv[i];
             if (arg == "--check-assets") {
@@ -33,11 +33,11 @@ int main(int argc, char** argv)
                 return 0;
             }
             if (arg == "--benchmark-goalmouth") timed = true;
-            else if (arg == "--aspect=4:3") window = {640,480};
-            else if (arg == "--aspect=16:9") window = {960,540};
+            else if (arg == "--aspect=4:3") aspect = speedball::AspectRatio::FourByThree;
+            else if (arg == "--aspect=16:9") aspect = speedball::AspectRatio::SixteenByNine;
             else throw std::runtime_error("usage: speedball [--check-assets | --benchmark-goalmouth] [--aspect=4:3 | --aspect=16:9]");
         }
-        return speedball::run_benchmark(assets, window, timed);
+        return speedball::run_benchmark(assets, aspect, timed);
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;

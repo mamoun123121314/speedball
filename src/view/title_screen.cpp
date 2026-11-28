@@ -75,12 +75,13 @@ std::size_t title_frame_at(const TitleAnimation& animation, double elapsed_ms)
 
 struct TitleScreen::Impl {
     SDL_Renderer& renderer;
+    PixelFont font;
     TitleAnimation animation{title_size, {}, 0};
     std::vector<Texture> textures;
 };
 
 TitleScreen::TitleScreen(SDL_Renderer& renderer, const std::filesystem::path& root)
-    : impl_(new Impl{renderer})
+    : impl_(new Impl{renderer, PixelFont(renderer)})
 {
     try {
         impl_->animation = load_title_animation(root);
@@ -107,27 +108,11 @@ void TitleScreen::draw(Size output, double elapsed_ms, Mode mode)
     SDL_RenderClear(renderer);
     const auto index = title_frame_at(impl_->animation, elapsed_ms);
     SDL_RenderCopy(renderer, impl_->textures[index].get(), nullptr, &destination);
+    const float output_x = static_cast<float>(fit.width) / ui.width;
+    const float output_y = static_cast<float>(fit.height) / ui.height;
     const auto text = [&](int cx, int y, std::string_view label, SDL_Color ink, float scale = 1.f) {
-        SDL_SetRenderDrawColor(renderer, ink.r, ink.g, ink.b, 255);
-        float x = cx - (static_cast<int>(label.size()) * 4 - 1) * scale / 2;
-        const auto pixel_x = [&](float position) { return fit.x + static_cast<int>(std::lround(position * fit.width / ui.width)); };
-        const auto pixel_y = [&](float position) { return fit.y + static_cast<int>(std::lround(position * fit.height / ui.height)); };
-        for (char ch : label) {
-            const auto glyph = pixel_glyph(ch);
-            if (!glyph.empty()) {
-                for (int row = 0; row < 5; ++row)
-                    for (int col = 0; col < 3; ++col)
-                        if ((glyph[row] - '0') & (4 >> col)) {
-                            const int x0 = pixel_x(x + col*scale);
-                            const int x1 = pixel_x(x + (col + 1)*scale);
-                            const int y0 = pixel_y(y + row*scale);
-                            const int y1 = pixel_y(y + (row + 1)*scale);
-                            const SDL_Rect pixel{x0, y0, x1-x0, y1-y0};
-                            SDL_RenderFillRect(renderer, &pixel);
-                        }
-            }
-            x += 4*scale;
-        }
+        const float x = cx - (label.size()*pixel_text_advance - 1)*scale/2;
+        impl_->font.draw(fit.x+x*output_x, fit.y+y*output_y, label, ink, scale*output_x, scale*output_y);
     };
     constexpr SDL_Color selected{212, 144, 255, 255}, dim{161, 158, 170, 255}, white{255,255,255,255};
     text(36, 170, "A/D or arrows", dim);

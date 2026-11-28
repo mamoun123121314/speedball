@@ -15,18 +15,20 @@ using AudioSink = std::function<void(Music, std::span<const Sound>)>;
 
 class GameLayer final : public Hazel::Layer {
 public:
-    explicit GameLayer(AudioSink audio = {});
+    explicit GameLayer(AudioSink audio = {}, AspectRatio aspect = AspectRatio::FourByThree);
     void OnEvent(Hazel::Event& event) override;
     void OnUpdate(Hazel::Timestep elapsed) override;
     ArenaFrame frame() const;
     std::optional<SetupFrame> setup_frame() const;
     void on_input(LocalInputEvent event);
+    AspectRatio aspect_ratio() const { return aspect_; }
     double title_elapsed_ms() const { return title_elapsed_ms_; }
 
 private:
     void start_match();
     void clear_inputs();
     AudioSink audio_;
+    AspectRatio aspect_;
     LobbyState lobby_;
     double title_elapsed_ms_{};
     std::optional<Lineup> lineup_;
@@ -44,7 +46,7 @@ private:
     std::array<DoubleTap, 4> down_taps_{};
     std::array<std::vector<PowerEdge>, 4> power_edges_;
     float animation_time_{};
-    std::vector<JumpRing> rings_;
+    std::vector<JumpCircle> jump_circles_;
 };
 
 }

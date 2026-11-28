@@ -54,6 +54,77 @@ TEST(SetupFlow, ExplicitStartPacksSelectedTeamCharacterAndInput)
     EXPECT_TRUE(frame.seats[1].right_team);
 }
 
+TEST(JumpCircles, EachJumpLeavesAnIndependentStationaryEffect)
+{
+    GameLayer game;
+    const auto other = pad(42);
+    const auto press = [&](InputId input, LocalButton button) { game.on_input({input, button}); };
+    for (int i = 0; i < 4; ++i) press(keys, LocalButton::Confirm);
+    press(other, LocalButton::Confirm);
+    press(other, LocalButton::Right);
+    press(other, LocalButton::Confirm);
+    press(other, LocalButton::Confirm);
+    press(keys, LocalButton::Start);
+    ASSERT_FALSE(game.setup_frame());
+
+    const Hazel::Timestep frame_time(.125f);
+    press(keys, LocalButton::Up);
+    game.OnUpdate(frame_time);
+    ASSERT_EQ(game.frame().jump_circles.size(), 1u);
+    const auto first = game.frame().jump_circles.front();
+    game.on_input({keys, LocalButton::Up, false});
+    press(keys, LocalButton::Up);
+    game.OnUpdate(frame_time);
+    const auto second_frame = game.frame();
+    ASSERT_EQ(second_frame.jump_circles.size(), 2u);
+    EXPECT_FLOAT_EQ(second_frame.jump_circles[0].x, first.x);
+    EXPECT_FLOAT_EQ(second_frame.jump_circles[0].y, first.y);
+    EXPECT_LT(second_frame.jump_circles[1].y, first.y);
+    EXPECT_GT(second_frame.jump_circles[0].age, second_frame.jump_circles[1].age);
+
+    for (int i = 0; i < 12; ++i) game.OnUpdate(frame_time);
+    EXPECT_EQ(game.frame().jump_circles.size(), 2u);
+    game.OnUpdate(frame_time);
+    EXPECT_EQ(game.frame().jump_circles.size(), 1u);
+    game.OnUpdate(frame_time);
+    EXPECT_TRUE(game.frame().jump_circles.empty());
+}
+
+TEST(SetupFlow, PauseCyclesAspectWithoutResumingOrMovingPlayers)
+{
+    GameLayer game;
+    const auto other = pad(42);
+    const auto press = [&](InputId input, LocalButton button) { game.on_input({input, button}); };
+    for (int i = 0; i < 4; ++i) press(keys, LocalButton::Confirm);
+    press(other, LocalButton::Confirm);
+    press(other, LocalButton::Right);
+    press(other, LocalButton::Confirm);
+    press(other, LocalButton::Confirm);
+    press(keys, LocalButton::Start);
+    ASSERT_FALSE(game.setup_frame());
+    EXPECT_EQ(game.aspect_ratio(), AspectRatio::FourByThree);
+    press(keys, LocalButton::Start);
+    const auto paused = game.frame();
+    EXPECT_NE(paused.banner.find("4:3"), std::string::npos);
+    press(other, LocalButton::Right);
+    EXPECT_EQ(game.aspect_ratio(), AspectRatio::SixteenByNine);
+    game.OnUpdate(.1f);
+    const auto wider = game.frame();
+    EXPECT_NE(wider.banner.find("16:9"), std::string::npos);
+    EXPECT_TRUE(wider.banner.starts_with("PAUSED"));
+    EXPECT_EQ(wider.meters, paused.meters);
+    EXPECT_FLOAT_EQ(wider.ball_y, paused.ball_y);
+    EXPECT_FLOAT_EQ(wider.seats[1].x, paused.seats[1].x);
+    game.on_input({other, LocalButton::Right, false});
+    EXPECT_EQ(game.aspect_ratio(), AspectRatio::SixteenByNine);
+    press(keys, LocalButton::Left);
+    EXPECT_EQ(game.aspect_ratio(), AspectRatio::FourByThree);
+    press(keys, LocalButton::Start);
+    EXPECT_TRUE(game.frame().banner.empty());
+    press(keys, LocalButton::Right);
+    EXPECT_EQ(game.aspect_ratio(), AspectRatio::FourByThree);
+}
+
 TEST(SetupFlow, OnlyTwoDistinctSameDirectionPressesDash)
 {
     const auto distance = [](bool release, LocalButton first) {

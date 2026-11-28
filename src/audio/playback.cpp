@@ -1,5 +1,6 @@
 #include "audio/playback.hpp"
 #include "audio/playlist.hpp"
+#include "audio/loudness.hpp"
 
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
@@ -10,6 +11,7 @@
 
 namespace speedball {
 namespace {
+constexpr int default_music_volume = 56;
 constexpr std::array sound_files{"sfx/player-jump.wav", "sfx/player-ball-hit.wav", "sfx/player-death.wav"};
 constexpr std::array music_files{
     "title_audio.mp3", "music/Meteora Full Album - Linkin Park - 8 bit Edit [XLR3-wbITqg].mp3", "game_over_audio.mp3"};
@@ -39,7 +41,8 @@ struct Playback::Impl {
     std::array<Chunk, 3> sounds{{{nullptr, Mix_FreeChunk}, {nullptr, Mix_FreeChunk}, {nullptr, Mix_FreeChunk}}};
     std::array<Track, music_files.size()> tracks{{{nullptr, Mix_FreeMusic}, {nullptr, Mix_FreeMusic}, {nullptr, Mix_FreeMusic}}};
     Track match_track{nullptr, Mix_FreeMusic};
-    std::vector<std::filesystem::path> match_tracks;
+    struct MatchTrack { std::filesystem::path path; int volume; };
+    std::vector<MatchTrack> match_tracks;
     std::optional<ShuffleCycle> shuffle;
     bool match_tracks_failed{};
     std::filesystem::path root;
@@ -88,8 +91,14 @@ Playback::Playback(const std::filesystem::path& root) : impl_(std::make_unique<I
     }
     impl_->mp3_available = (codecs & MIX_INIT_MP3) != 0;
     if (impl_->mp3_available) {
-        Mix_VolumeMusic(56);
-        impl_->match_tracks = find_match_tracks(root / "music");
+        Mix_VolumeMusic(default_music_volume);
+        const auto music_root = root / "music";
+        const auto levels = load_track_loudness(root / "match_loudness.json");
+        for (const auto& path : find_match_tracks(music_root)) {
+            const auto entry = levels.find(path.lexically_relative(music_root).generic_u8string());
+            const int volume = entry == levels.end() ? default_music_volume : normalized_music_volume(entry->second);
+            impl_->match_tracks.push_back({path, volume});
+        }
         if (!impl_->match_tracks.empty()) impl_->shuffle.emplace(impl_->match_tracks.size(), std::random_device{}());
     }
     else std::cerr << "Music disabled: SDL_mixer could not initialize MP3 playback\n";
@@ -111,6 +120,7 @@ void Playback::update(Music music, std::span<const Sound> sounds)
             const std::size_t index = scene == Music::Title ? 0 : scene == Music::Lobby ? 1 : 2;
             auto& track = impl_->tracks[index];
             if (!track) track.reset(load_music(impl_->root / music_files[index]));
+            Mix_VolumeMusic(default_music_volume);
             if (track && Mix_PlayMusic(track.get(), scene == Music::GameOver ? 0 : -1) < 0)
                 std::cerr << "Music playback failed: " << Mix_GetError() << '\n';
         }
@@ -123,9 +133,10 @@ void Playback::update(Music music, std::span<const Sound> sounds)
             if (!Mix_PlayingMusic() && !impl_->match_tracks_failed) {
                 auto& track = impl_->match_track;
                 for (std::size_t attempt = 0; attempt < impl_->match_tracks.size(); ++attempt) {
-                    const auto& path = impl_->match_tracks[*impl_->shuffle->next()];
+                    const auto& [path, volume] = impl_->match_tracks[*impl_->shuffle->next()];
                     track.reset(load_music(path));
                     if (!track) continue;
+                    Mix_VolumeMusic(volume);
                     if (Mix_PlayMusic(track.get(), 0) == 0) break;
                     std::cerr << path.string() << ": " << Mix_GetError() << '\n';
                     track.reset();

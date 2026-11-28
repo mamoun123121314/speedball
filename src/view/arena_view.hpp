@@ -25,7 +25,9 @@ struct SeatPose {
     int player_number{};
 };
 
-struct JumpRing { float x, y, age; bool right_team; };
+inline constexpr float jump_circle_lifetime = 1.75f;
+
+struct JumpCircle { float x, y, age; bool right_team; };
 
 struct Quip { int seat; std::string_view text; };
 
@@ -39,7 +41,7 @@ struct ArenaFrame {
     float dissolve{};
     int seat_count{4};
     bool defending_right{true};
-    std::vector<JumpRing> rings;
+    std::vector<JumpCircle> jump_circles;
     std::string banner;
     float banner_drip{-1};
     bool death_quote{};

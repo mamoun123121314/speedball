@@ -30,5 +30,8 @@ list(LENGTH installed_tracks installed_track_count)
 if(NOT installed_track_count EQUAL MATCH_TRACK_COUNT)
     message(FATAL_ERROR "Expected ${MATCH_TRACK_COUNT} match tracks, found ${installed_track_count}")
 endif()
+if(NOT EXISTS "${resource_dir}/audio/match_loudness.json")
+    message(FATAL_ERROR "Missing installed match loudness measurements")
+endif()
 execute_process(COMMAND "${program_dir}/${PROGRAM}" --check-assets
     WORKING_DIRECTORY "${BUILD_DIR}" COMMAND_ERROR_IS_FATAL ANY)

@@ -6,7 +6,8 @@
 
 namespace speedball {
 
-GameLayer::GameLayer(AudioSink audio) : Hazel::Layer("Speedball"), audio_(std::move(audio)) {}
+GameLayer::GameLayer(AudioSink audio, AspectRatio aspect)
+    : Hazel::Layer("Speedball"), audio_(std::move(audio)), aspect_(aspect) {}
 
 void GameLayer::clear_inputs()
 {
@@ -26,7 +27,7 @@ void GameLayer::start_match()
     vacant_ = {};
     clock_ = {};
     quote_.reset();
-    rings_.clear();
+    jump_circles_.clear();
     clear_inputs();
     animation_time_ = 0;
     for (int i = 0; i < match_.seat_count; ++i) {
@@ -112,6 +113,11 @@ void GameLayer::on_input(LocalInputEvent event)
         }
         return;
     }
+    if (seat >= 0 && vacancy < 0 && match_.paused && event.pressed &&
+        (event.button == Button::Left || event.button == Button::Right)) {
+        aspect_ = aspect_ == AspectRatio::FourByThree ? AspectRatio::SixteenByNine : AspectRatio::FourByThree;
+        return;
+    }
     if (seat < 0 || match_.paused || match_.phase != Phase::Playing) {
         if (seat >= 0 && !event.pressed && (event.button == Button::Left || event.button == Button::Right))
             direction_[seat][event.button == Button::Right] = false;
@@ -160,8 +166,8 @@ void GameLayer::OnUpdate(Hazel::Timestep elapsed)
     if (animate && match_.phase == Phase::Playing) {
         const float dt = std::clamp(elapsed.GetSeconds(), 0.f, static_cast<float>(8 * tick_seconds));
         animation_time_ += dt;
-        for (auto& ring : rings_) ring.age += dt;
-        std::erase_if(rings_, [](const JumpRing& ring) { return ring.age >= .6f; });
+        for (auto& circle : jump_circles_) circle.age += dt;
+        std::erase_if(jump_circles_, [](const JumpCircle& circle) { return circle.age >= jump_circle_lifetime; });
     }
     std::vector<Sound> sounds;
     for (const auto& event : clock_.advance(match_, elapsed.GetSeconds(), actions)) {
@@ -171,7 +177,7 @@ void GameLayer::OnUpdate(Hazel::Timestep elapsed)
                 sounds.push_back(*cue);
         }
         if (event.kind == EventKind::Kickoff) {
-            rings_.clear();
+            jump_circles_.clear();
             quote_.reset();
         }
         if (event.kind == EventKind::GoalCrossing) {
@@ -180,7 +186,7 @@ void GameLayer::OnUpdate(Hazel::Timestep elapsed)
             quote_ = match_.winner ? std::nullopt : pick_goal_quote(match_, roster_, event.side, quote_rng_);
         }
         if (event.kind == EventKind::Jump)
-            rings_.push_back({event.position.x, arena::height - event.position.y, 0, match_.teams[event.seat] == Side::Right});
+            jump_circles_.push_back({event.position.x, arena::height - event.position.y, 0, match_.teams[event.seat] == Side::Right});
     }
     if (audio_) audio_(music_for(false, &match_), sounds);
 
@@ -194,7 +200,7 @@ ArenaFrame GameLayer::frame() const
     result.seat_count = match_.seat_count;
     result.time = animation_time_;
     result.meters = match_.segments;
-    result.rings = rings_;
+    result.jump_circles = jump_circles_;
     result.ball_x = std::lerp(previous.ball.position.x, match_.ball.position.x, blend);
     result.ball_y = arena::height - std::lerp(previous.ball.position.y, match_.ball.position.y, blend);
     result.defending_right = match_.defending == Side::Right;
@@ -211,7 +217,9 @@ ArenaFrame GameLayer::frame() const
     if (missing != 0) {
         result.banner = "P" + std::to_string(missing) + " DISCONNECTED\nCONFIRM TO REJOIN";
     } else if (match_.paused) {
-        result.banner = "PAUSED\nESC OR START TO RESUME";
+        result.banner = aspect_ == AspectRatio::FourByThree
+            ? "PAUSED\nASPECT: < 4:3 >\nLEFT / RIGHT CHANGE\nESC / START RESUME"
+            : "PAUSED\nASPECT: < 16:9 >\nLEFT / RIGHT CHANGE\nESC / START RESUME";
     } else if (over || (dissolving && death_elapsed >= death_animation_ticks)) {
         result.banner_drip = over ? 1.f : static_cast<float>(death_elapsed - death_animation_ticks) / (final_goal ? final_message_ticks : death_message_ticks);
         if (match_.winner) {

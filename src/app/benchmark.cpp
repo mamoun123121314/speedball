@@ -30,7 +30,12 @@ ArenaFrame scripted_frame(float time)
         frame.seats[i] = {246 + 12.f * i + 10 * std::cos(phase),
                           156 - (30.f + 10.f * i) * height,
                           18 + static_cast<int>(height * 4), std::sin(phase) > 0, i >= 2, true, static_cast<std::size_t>(i)};
-        frame.rings.push_back({frame.seats[i].x, frame.seats[i].y, std::fmod(time + i * .13f, .6f), i >= 2});
+        constexpr float interval = .28f;
+        for (float age = std::fmod(time + i*.13f, interval); age < jump_circle_lifetime; age += interval) {
+            const float older_phase = phase - age*(2.f + .09f*i);
+            frame.jump_circles.push_back({246 + 12.f*i + 10*std::cos(older_phase),
+                156 - (30.f + 10.f*i)*std::abs(std::sin(older_phase)), age, i >= 2});
+        }
     }
     frame.ball_x = 279 + 28 * std::sin(time * 4);
     frame.ball_y = 110 + 19 * std::cos(time * 5);
@@ -42,7 +47,7 @@ ArenaFrame scripted_frame(float time)
 }
 }
 
-int run_benchmark(const std::filesystem::path& assets, Size window, bool timed)
+int run_benchmark(const std::filesystem::path& assets, AspectRatio aspect, bool timed)
 {
     using Clock = std::chrono::steady_clock;
     Hazel::Layer benchmark_layer("Goal mouth");
@@ -50,7 +55,7 @@ int run_benchmark(const std::filesystem::path& assets, Size window, bool timed)
     GameLayer game_layer([&](Music music, std::span<const Sound> sounds) {
         if (!audio) audio = std::make_unique<Playback>(assets.parent_path() / "audio");
         audio->update(music, sounds);
-    });
+    }, aspect);
     Hazel::Layer& layer = timed ? benchmark_layer : static_cast<Hazel::Layer&>(game_layer);
     std::unique_ptr<ArenaView> view;
     std::unique_ptr<TitleScreen> title_view;
@@ -61,7 +66,7 @@ int run_benchmark(const std::filesystem::path& assets, Size window, bool timed)
     std::vector<double> samples;
     samples.reserve(10000);
     Size last_output{};
-    const int status = run_game(layer, window, assets.parent_path() / "icon.png", [&](SDL_Renderer& renderer, Size output) {
+    const int status = run_game(layer, window_size_for(aspect), assets.parent_path() / "icon.png", [&](SDL_Renderer& renderer, Size output) {
         const auto setup = timed ? std::nullopt : game_layer.setup_frame();
         if (setup && setup->title) {
             if (!title_view) title_view = std::make_unique<TitleScreen>(renderer, assets.parent_path() / "title-screen");
@@ -79,7 +84,7 @@ int run_benchmark(const std::filesystem::path& assets, Size window, bool timed)
             start = last_present = Clock::now();
         }
         // Keep drawing in arena units; the larger target samples twice the sprite detail on each axis.
-        const int scene_scale = setup ? 1 : arena_render_scale;
+        const int scene_scale = setup ? setup_render_scale : arena_render_scale;
         auto& scene = setup ? setup_scene : arena_scene;
         if (!scene) {
             scene.reset(SDL_CreateTexture(&renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_TARGET,
@@ -113,7 +118,8 @@ int run_benchmark(const std::filesystem::path& assets, Size window, bool timed)
         completed = timed && elapsed >= 65;
         return !completed;
     }, [&] { audio.reset(); title_view.reset(); arena_scene.reset(); setup_scene.reset(); view.reset(); },
-       timed ? InputSink{} : InputSink{[&](LocalInputEvent event) { game_layer.on_input(event); }});
+       timed ? InputSink{} : InputSink{[&](LocalInputEvent event) { game_layer.on_input(event); }},
+       [&] { return window_size_for(game_layer.aspect_ratio()); });
     if (timed && !samples.empty()) {
         std::cout << (completed ? "complete " : "partial ");
         std::ranges::sort(samples);

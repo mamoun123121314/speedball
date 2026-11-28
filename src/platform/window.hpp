@@ -10,7 +10,17 @@ namespace Hazel { class Layer; }
 
 namespace speedball {
 
-struct Size { int width; int height; };
+struct Size {
+    int width;
+    int height;
+    bool operator==(const Size&) const = default;
+};
+
+enum class AspectRatio { FourByThree, SixteenByNine };
+inline constexpr Size window_size_for(AspectRatio ratio)
+{
+    return ratio == AspectRatio::FourByThree ? Size{640, 480} : Size{960, 540};
+}
 
 struct Rect {
     int x{};
@@ -24,6 +34,7 @@ Rect fit_viewport(Size drawable, Size arena);
 void check_window_icon(const std::filesystem::path& icon_path);
 int run_game(Hazel::Layer& layer, Size window_size, const std::filesystem::path& icon_path,
              const std::function<bool(SDL_Renderer&, Size)>& draw,
-             const std::function<void()>& release, const InputSink& input = {});
+             const std::function<void()>& release, const InputSink& input = {},
+             const std::function<Size()>& preferred_size = {});
 
 }

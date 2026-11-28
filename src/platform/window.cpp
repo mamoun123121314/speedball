@@ -48,7 +48,8 @@ void check_window_icon(const std::filesystem::path& icon_path)
 
 int run_game(Hazel::Layer& layer, Size window_size, const std::filesystem::path& icon_path,
              const std::function<bool(SDL_Renderer&, Size)>& draw,
-             const std::function<void()>& release, const InputSink& input)
+             const std::function<void()>& release, const InputSink& input,
+             const std::function<Size()>& preferred_size)
 {
     SDL_SetMainReady();
 #ifdef __linux__
@@ -111,6 +112,13 @@ int run_game(Hazel::Layer& layer, Size window_size, const std::filesystem::path&
             }
         }
         if (!running) break;
+        if (preferred_size) {
+            const Size selected = preferred_size();
+            if (selected != window_size) {
+                window_size = selected;
+                SDL_SetWindowSize(window.get(), selected.width, selected.height);
+            }
+        }
         const std::uint64_t now = SDL_GetPerformanceCounter();
         layer.OnUpdate(static_cast<float>(now - previous) / SDL_GetPerformanceFrequency());
         previous = now;

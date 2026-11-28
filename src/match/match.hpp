@@ -44,6 +44,8 @@ struct HitStreak {
     int quip_ticks{};
 };
 
+struct SideDash { int direction{}; int remaining_ticks{}; };
+
 struct Match {
     Mode mode{};
     Phase phase{};
@@ -59,6 +61,7 @@ struct Match {
     BallMomentum ball_momentum{};
     HitStreak hit_streak{};
     std::array<bool, 4> ball_contacts{};
+    std::array<SideDash, 4> side_dashes{};
     std::optional<int> last_ball_touch, last_scorer;
     int consecutive_goals{};
     std::array<HeatCharge, 4> heat_charges{};

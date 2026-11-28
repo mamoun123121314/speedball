@@ -4,6 +4,27 @@
 
 namespace speedball {
 namespace {
+TEST(SetupView, FullBiosFitInTheirCards)
+{
+    const auto frame = make_setup_frame(LobbyState{false, Mode::TwoVsTwo});
+    constexpr std::array<std::string_view, 4> endings{
+        "a pile of them bones. Again.", "his wounded hand.", "he thinks he is ugly.", "the legendary spoonman."};
+    for (std::size_t i = 0; i < frame.cards.size(); ++i) {
+        const auto& card = frame.cards[i];
+        EXPECT_TRUE(card.description.ends_with(endings[i]));
+        ASSERT_FALSE(card.description_lines.empty());
+        EXPECT_LE((card.description_lines.size() - 1) * bio_line_pitch + 5, card.description_bounds.height);
+        std::string joined;
+        for (const auto line : card.description_lines) {
+            if (!joined.empty()) joined += ' ';
+            joined += line;
+            EXPECT_LE(static_cast<int>(line.size()) * bio_character_width, card.description_bounds.width);
+        }
+        EXPECT_EQ(joined, card.description);
+        EXPECT_LE(card.portrait.x + card.portrait.width, card.description_bounds.x);
+    }
+}
+
 TEST(SetupView, FourDuplicatePicksFitWithoutCoveringCardContent)
 {
     LobbyState lobby{false, Mode::TwoVsTwo};
@@ -16,7 +37,6 @@ TEST(SetupView, FourDuplicatePicksFitWithoutCoveringCardContent)
     const auto frame = make_setup_frame(lobby);
     EXPECT_TRUE(frame.ready);
     EXPECT_EQ(frame.cards[0].name, "Layne");
-    EXPECT_EQ(frame.cards[1].description, "Spiked hair. All attitude.");
     EXPECT_EQ(frame.cards[2].name, "Kurt");
     EXPECT_EQ(frame.cards[3].name, "Chris");
     const auto& card = frame.cards[0];

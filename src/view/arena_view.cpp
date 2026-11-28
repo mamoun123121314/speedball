@@ -18,14 +18,17 @@ namespace speedball {
 namespace {
 using Texture = std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)>;
 constexpr SDL_Color purple{191, 84, 255, 255}, green{80, 255, 124, 255}, white{229, 230, 234, 255};
+constexpr std::size_t kurt = static_cast<std::size_t>(Character::Kurt);
 }
 
 struct ArenaView::Impl {
     SDL_Renderer& renderer;
+    PixelFont font;
     std::array<SpriteSheet, 8> sheets;
     std::vector<Texture> sprites;
+    std::array<Texture, 2> kurt_gameplay{{{nullptr, SDL_DestroyTexture}, {nullptr, SDL_DestroyTexture}}};
     Texture smoke{nullptr, SDL_DestroyTexture};
-    Texture ring{nullptr, SDL_DestroyTexture};
+    Texture jump_circle{nullptr, SDL_DestroyTexture};
     Texture dot{nullptr, SDL_DestroyTexture};
 
     Texture texture(int w, int h, const void* rgba)
@@ -40,29 +43,66 @@ struct ArenaView::Impl {
 };
 
 ArenaView::ArenaView(SDL_Renderer& renderer, const std::filesystem::path& assets)
-    : impl_(new Impl{renderer, load_sheets(assets), {}})
+    : impl_(new Impl{renderer, PixelFont(renderer), load_sheets(assets), {}})
 {
-    for (auto& sheet : impl_->sheets) {
+    for (std::size_t i = 0; i < impl_->sheets.size(); ++i) {
+        auto& sheet = impl_->sheets[i];
         impl_->sprites.push_back(impl_->texture(sheet.width, sheet.height, sheet.rgba.data()));
+        if (i / 2 == kurt) {
+            // Average each 2×2 block so thin lens outlines survive at gameplay resolution.
+            // Weight color by alpha so transparent padding doesn't darken the silhouette.
+            // Tighten the blended edges without reverting to point sampling or altering the purple palette.
+            const auto sharpen_coverage = [](int level) {
+                return static_cast<std::uint8_t>(std::clamp(level + (level-128)/2, 0, 255));
+            };
+            const int width = sheet.width / 2, height = sheet.height / 2;
+            std::vector<std::uint8_t> reduced(width * height * 4);
+            for (int y = 0; y < height; ++y) {
+                for (int x = 0; x < width; ++x) {
+                    std::array<int, 3> color{};
+                    int alpha = 0;
+                    for (int dy = 0; dy < 2; ++dy) {
+                        for (int dx = 0; dx < 2; ++dx) {
+                            const auto* pixel = &sheet.rgba[((2*y+dy)*sheet.width + 2*x+dx)*4];
+                            alpha += pixel[3];
+                            for (int c = 0; c < 3; ++c) color[c] += pixel[c]*pixel[3];
+                        }
+                    }
+                    auto* pixel = &reduced[(y*width + x)*4];
+                    pixel[3] = sharpen_coverage((alpha + 2) / 4);
+                    if (alpha > 0) {
+                        const bool neutral = color[0] == color[1] && color[1] == color[2];
+                        for (int c = 0; c < 3; ++c) {
+                            const int level = (color[c] + alpha/2) / alpha;
+                            pixel[c] = neutral ? sharpen_coverage(level) : level;
+                        }
+                    }
+                }
+            }
+            impl_->kurt_gameplay[i % 2] = impl_->texture(width, height, reduced.data());
+        }
         std::vector<std::uint8_t>{}.swap(sheet.rgba);
     }
-    std::array<std::uint8_t, 64 * 64 * 4> smoke{}, ring{}, dot{};
+    std::array<std::uint8_t, 64 * 64 * 4> smoke{}, jump_circle{}, dot{};
     for (int y = 0; y < 64; ++y) {
         for (int x = 0; x < 64; ++x) {
             const float d = std::hypot((x - 31.5f) / 32, (y - 31.5f) / 32);
             const int i = (y * 64 + x) * 4;
             for (int c = 0; c < 3; ++c) {
                 smoke[i + c] = 155;
-                dot[i + c] = ring[i + c] = 255;
+                dot[i + c] = jump_circle[i + c] = 255;
             }
             const float cloud = 0.55f + 0.22f * std::sin(x * .47f + y * .31f) + .18f * std::cos(y * .72f - x * .24f);
             smoke[i + 3] = static_cast<std::uint8_t>(145 * std::max(0.f, 1 - d) * cloud);
-            ring[i + 3] = d > .83f && d < .94f ? 255 : 0;
+            const float rim = std::clamp(1.f - std::abs(d - .92f)/.06f, 0.f, 1.f);
+            const float edge = std::clamp((1.f - d)/.05f, 0.f, 1.f);
+            const int grain = (x * 19 ^ y * 31) % 21;
+            jump_circle[i + 3] = static_cast<std::uint8_t>(edge * (66 + 32*d + grain + 84*rim));
             dot[i + 3] = d < .92f ? 255 : 0;
         }
     }
     impl_->smoke = impl_->texture(64, 64, smoke.data());
-    impl_->ring = impl_->texture(64, 64, ring.data());
+    impl_->jump_circle = impl_->texture(64, 64, jump_circle.data());
     impl_->dot = impl_->texture(64, 64, dot.data());
 }
 
@@ -84,15 +124,7 @@ void ArenaView::draw_frame(const ArenaFrame& frame)
         SDL_RenderCopy(r, texture, nullptr, &box);
     };
     const auto hud_text = [&](int x, int y, std::string_view text, SDL_Color ink) {
-        for (char c : text) {
-            const auto glyph = pixel_glyph(c);
-            if (!glyph.empty()) {
-                for (int row = 0; row < 5; ++row)
-                    for (int col = 0; col < 3; ++col)
-                        if ((glyph[row] - '0') & (4 >> col)) fill(ink, x+col, y+row, 1, 1);
-            }
-            x += 4;
-        }
+        impl_->font.draw(x, y, text, ink);
     };
     constexpr SDL_Color ember{255, 104, 44, 255}, flame_tip{255, 218, 101, 255}, gray{110,110,110,255};
     for (int x : {-5, 268}) {
@@ -157,11 +189,13 @@ void ArenaView::draw_frame(const ArenaFrame& frame)
     }
     if (std::ranges::any_of(frame.heat_ready, [](bool ready) { return ready; }))
         hud_text(108, 2, "POWER: F / KP0 / PAD X", flame_tip);
-    for (const auto& ring : frame.rings) {
-        const SDL_Color color = ring.right_team ? green : purple;
-        const int diameter = 13 + static_cast<int>(ring.age * 56);
-        effect(impl_->ring.get(), {color.r, color.g, color.b, static_cast<Uint8>(110 * (1-ring.age/.6f))},
-               static_cast<int>(ring.x) - diameter/2, static_cast<int>(ring.y) - diameter/2, diameter, diameter);
+    for (const auto& circle : frame.jump_circles) {
+        const float opacity = std::clamp(1.f - circle.age/jump_circle_lifetime, 0.f, 1.f);
+        if (opacity == 0) continue;
+        const SDL_Color color = circle.right_team ? green : purple;
+        constexpr int diameter = 22;
+        effect(impl_->jump_circle.get(), {color.r, color.g, color.b, static_cast<Uint8>(255*opacity)},
+               static_cast<int>(circle.x) - diameter/2, static_cast<int>(circle.y) - diameter/2, diameter, diameter);
     }
     for (int i = 0; i < frame.seat_count; ++i) {
         const SeatPose p = frame.seats[i];
@@ -203,9 +237,12 @@ void ArenaView::draw_frame(const ArenaFrame& frame)
         }
         const std::size_t sheet_index = p.character * 2 + p.left;
         const auto& sheet = impl_->sheets[sheet_index];
-        auto* sprite = impl_->sprites[sheet_index].get();
+        const bool is_kurt = p.character == kurt;
+        auto* sprite = is_kurt ? impl_->kurt_gameplay[p.left].get() : impl_->sprites[sheet_index].get();
         const Rect f = sheet.frames[p.frame];
-        const SDL_Rect from{f.x, f.y, f.width, f.height}, to{x-sheet.anchor_x/4, y-sheet.anchor_y/4, 32, 32};
+        const int divisor = is_kurt ? 2 : 1;
+        const SDL_Rect from{f.x/divisor, f.y/divisor, f.width/divisor, f.height/divisor};
+        const SDL_Rect to{x-sheet.anchor_x/4, y-sheet.anchor_y/4, 32, 32};
         const bool dying = defending && frame.dissolve > 0;
         const bool flash = dying && frame.dissolve < .18f && static_cast<int>(frame.dissolve * 28) % 2 == 0;
         SDL_SetTextureColorMod(sprite, 255, dying ? (flash ? 135 : 45) : 255, dying ? (flash ? 145 : 65) : 255);
@@ -214,14 +251,8 @@ void ArenaView::draw_frame(const ArenaFrame& frame)
         if (p.player_number > 0 && !dying) {
             const int badge_y = std::max(3, y - 34);
             fill({0,0,0,220}, x-5, badge_y-1, 10, 7);
-            int glyph_x = x-4;
-            for (char c : {'P', static_cast<char>('0' + p.player_number)}) {
-                const auto glyph = pixel_glyph(c);
-                for (int row = 0; row < 5; ++row)
-                    for (int col = 0; col < 3; ++col)
-                        if ((glyph[row] - '0') & (4 >> col)) fill(color, glyph_x+col, badge_y+row, 1, 1);
-                glyph_x += 4;
-            }
+            const char label[]{'P', static_cast<char>('0' + p.player_number)};
+            hud_text(x-4, badge_y, std::string_view(label, 2), color);
         }
     }
     const int bx = static_cast<int>(frame.ball_x), by = static_cast<int>(frame.ball_y);
@@ -276,16 +307,7 @@ void ArenaView::draw_frame(const ArenaFrame& frame)
         fill({18,16,22,255}, x+1, y+1, width-2, height-2);
         int baseline = y+4;
         for (const auto line : lines) {
-            int pen = x+4;
-            for (char ch : line) {
-                const auto shape = pixel_glyph(ch);
-                if (!shape.empty()) {
-                    for (int row = 0; row < 5; ++row)
-                        for (int col = 0; col < 3; ++col)
-                            if ((shape[row] - '0') & (4 >> col)) fill(white, pen+col, baseline+row, 1, 1);
-                }
-                pen += 4;
-            }
+            hud_text(x+4, baseline, line, white);
             baseline += 7;
         }
     }
@@ -298,7 +320,7 @@ void ArenaView::draw_frame(const ArenaFrame& frame)
         const int pitch = frame.death_quote ? (long_quote ? 30 : 31) : blood ? 25 : 14;
         const int panel_height = frame.death_quote
             ? static_cast<int>(line_count) * pitch + (frame.rose ? 43 : 30)
-            : blood ? (line_count > 2 ? 94 : 76) : 57;
+            : blood ? (line_count > 2 ? 94 : 76) : std::max(57, static_cast<int>(line_count)*pitch + 8);
         const int panel_y = (arena::height - panel_height) / 2;
         const int panel_margin = frame.death_quote ? 4 : blood ? 31 : 77;
         fill({0,0,0,225}, panel_margin, panel_y, arena::width - 2 * panel_margin, panel_height);
@@ -311,11 +333,12 @@ void ArenaView::draw_frame(const ArenaFrame& frame)
             const bool dripping_row = blood && (frame.death_quote || row_number < 2);
             const int scale = frame.death_quote ? (long_quote ? 4 : 5) : dripping_row ? 4 : 2;
             const int horizontal_divisor = frame.death_quote ? 2 : 1;
-            const int advance = 4 * scale / horizontal_divisor;
-            const int glyph_width = 3 * scale / horizontal_divisor;
-            int x = (arena::width - (static_cast<int>(row.size()) - 1) * advance - glyph_width) / 2;
+            const float scale_x = static_cast<float>(scale) / horizontal_divisor;
+            const int advance = static_cast<int>(pixel_text_advance * scale_x);
+            const float width = row.empty() ? 0.f : (row.size()-1)*advance + 3*scale_x;
+            const float x = (arena::width - width) / 2;
             if (dripping_row) {
-                int letter_x = x;
+                int letter_x = static_cast<int>(x);
                 for (std::size_t i = 0; i < row.size(); ++i, letter_x += advance) {
                     if (row[i] == ' ' || (i + row_number) % 3 != 0) continue;
                     const float delay = static_cast<float>((i * 7) % 5) * .085f;
@@ -328,19 +351,7 @@ void ArenaView::draw_frame(const ArenaFrame& frame)
                     }
                 }
             }
-            for (char ch : row) {
-                const auto shape = pixel_glyph(ch);
-                if (!shape.empty()) {
-                    for (int iy = 0; iy < 5; ++iy)
-                        for (int ix = 0; ix < 3; ++ix)
-                            if ((shape[iy] - '0') & (4 >> ix)) {
-                                const int left = ix * scale / horizontal_divisor;
-                                const int right = (ix + 1) * scale / horizontal_divisor;
-                                fill(dripping_row ? red : white, x+left, y+iy*scale, right-left, scale);
-                            }
-                }
-                x += advance;
-            }
+            impl_->font.draw(x, y, row, dripping_row ? red : white, scale_x, scale);
             y += blood && !frame.death_quote && row_number >= 2 ? 12 : pitch;
             ++row_number;
             if (separator == std::string_view::npos) break;
@@ -372,21 +383,10 @@ void ArenaView::draw_setup(const SetupFrame& frame)
         SDL_RenderFillRect(r, &box);
     };
     const auto text = [&](int x, int y, int scale, std::string_view label, SDL_Color ink) {
-        for (std::size_t i = 0; i < label.size(); ++i) {
-            const char ch = label[i];
-            auto glyph = pixel_glyph(ch);
-            if (label.substr(i, 2) == "·") { glyph = "00200"; ++i; }
-            if (!glyph.empty()) {
-                for (int row = 0; row < 5; ++row)
-                    for (int col = 0; col < 3; ++col)
-                        if ((glyph[row] - '0') & (4 >> col))
-                            fill({x + col*scale, y + row*scale, scale, scale}, ink);
-            }
-            x += 4*scale;
-        }
+        impl_->font.draw(x, y, label, ink, scale, scale);
     };
-    text(8, 6, 2, "CHOOSE CHARACTER", white);
-    text(284, 6, 2, frame.mode == Mode::OneVsOne ? "1v1" : "2v2", muted);
+    text(8, 3, 2, "CHOOSE CHARACTER", white);
+    text(284, 3, 2, frame.mode == Mode::OneVsOne ? "1v1" : "2v2", muted);
     for (std::size_t i = 0; i < frame.cards.size(); ++i) {
         const auto& card = frame.cards[i];
         fill(card.bounds, panel);
@@ -399,18 +399,12 @@ void ArenaView::draw_setup(const SetupFrame& frame)
         SDL_SetTextureColorMod(texture, 255, 255, 255);
         SDL_SetTextureAlphaMod(texture, 255);
         SDL_RenderCopy(r, texture, &src, &dst);
-        text(card.description_bounds.x, card.bounds.y + 5, 2, card.name, white);
-        auto description = card.description;
-        int y = card.description_bounds.y;
-        while (!description.empty()) {
-            std::size_t width = card.description_bounds.width / 4;
-            if (description.size() > width) width = description.rfind(' ', width);
-            else width = description.size();
-            if (width == std::string_view::npos || width == 0) width = card.description_bounds.width / 4;
-            text(card.description_bounds.x, y, 1, description.substr(0, width), muted);
-            description.remove_prefix(width);
-            if (description.starts_with(' ')) description.remove_prefix(1);
-            y += 7;
+        text(card.description_bounds.x, card.bounds.y + 2, 2, card.name, white);
+        constexpr SDL_Color bio_ink{215, 213, 225, 255};
+        float y = static_cast<float>(card.description_bounds.y);
+        for (const auto line : card.description_lines) {
+            impl_->font.draw(card.description_bounds.x, y, line, bio_ink, bio_character_width / pixel_text_advance);
+            y += bio_line_pitch;
         }
         for (int j = 0; j < card.badge_count; ++j) {
             const auto& badge = card.badges[j];
@@ -421,11 +415,10 @@ void ArenaView::draw_setup(const SetupFrame& frame)
         }
     }
     for (int i = 0; i < 4; ++i)
-        text(8 + i % 2 * 154, 147 + i / 2 * 7, 1, frame.seat_status[i], white);
-    if (frame.ready) text(221, 154, 1, "START MATCH", green);
-    text(8, 163, 1, "WASD SPACE Q E / ARROWS ENTER BACKSPACE RSHIFT", muted);
-    text(8, 172, 1, "PAD: DPAD A B START", muted);
-    if (frame.ready) text(140, 172, 1, "E / RSHIFT / PAD START", green);
+        text(6 + i % 2 * 157, 162 + i / 2 * 6, 1, frame.seat_status[i], white);
+    if (frame.ready) text(249, 168, 1, "START MATCH", green);
+    text(6, 174, 1, "WASD SPACE Q E / ARROWS ENTER BKSP RSHIFT / DPAD A B START", muted);
+    if (frame.ready) text(247, 174, 1, "E/RSHIFT/START", green);
 }
 
 }

@@ -52,6 +52,85 @@ TEST(PowerShotCredit, CreditsNormalTouchesAndConsecutiveGoalsToOneSeat)
     EXPECT_EQ(match.heat_charges[0], HeatCharge::Locked);
 }
 
+TEST(PowerShotCredit, EarlierTouchInAContestedShotEarnsHeatOnEitherSide)
+{
+    for (const Mode mode : {Mode::OneVsOne, Mode::TwoVsTwo}) {
+        for (const bool green : {true, false}) {
+            SCOPED_TRACE(green ? "Green attacks left" : "Purple attacks right");
+            auto match = make_match(mode);
+            const int right_seat = match.seat_count / 2;
+            const int striker = green ? right_seat : 0;
+            const int defender = green ? 0 : right_seat;
+            const auto mirrored = [green](Body body) {
+                if (!green) {
+                    body.position.x = arena::field.left + arena::field.right - body.position.x;
+                    body.velocity.x *= -1;
+                }
+                return body;
+            };
+            for (int goal = 1; goal <= 2; ++goal) {
+                match.ball = mirrored({{46.44f,65.44f}, {-137.60f,13.27f}, {4,4}});
+                match.players[striker] = mirrored({{58.41f,66.04f}, {-257.06f,-42.91f}, {5,7}});
+                match.players[defender] = mirrored({{61.95f,74.49f}, {-410.18f,98.83f}, {5,7}});
+                step(match, {});
+                EXPECT_EQ(match.last_ball_touch, striker);
+                // Isolate the credit from the contested tick; let normal ball physics score the goal.
+                for (int i = 0; i < match.seat_count; ++i)
+                    match.players[i] = {{130.f + 20.f*i, 25}, {}, {5,7}};
+                for (int i = 0; i < 60 && match.phase == Phase::Playing; ++i) step(match, {});
+                ASSERT_EQ(match.phase, Phase::Dissolving);
+                EXPECT_EQ(match.segments[green ? 0 : 1], 3-goal);
+                EXPECT_EQ(match.last_scorer, striker);
+                const int wait = match.dissolve_remaining;
+                for (int i = 0; i < wait; ++i) step(match, {});
+            }
+            EXPECT_EQ(match.heat_charges[striker], HeatCharge::Ready);
+            EXPECT_EQ(match.heat_charges[defender], HeatCharge::Locked);
+            step(match, power(striker, {PowerEdge::Press, PowerEdge::Release}));
+            EXPECT_EQ(match.heat_charges[striker], HeatCharge::Spent);
+            EXPECT_EQ(match.burn_ticks[striker], power_burn_ticks);
+        }
+    }
+}
+
+TEST(PowerShotCredit, TouchBeforeGoalLineCountsForBothSides)
+{
+    for (const bool green : {false, true}) {
+        SCOPED_TRACE(green ? "Green scored" : "Purple scored");
+        auto match = make_match(Mode::OneVsOne);
+        const int shooter = green ? 1 : 0;
+        const float direction = green ? -1.f : 1.f;
+        for (int goal = 1; goal <= 2; ++goal) {
+            match.ball = {{green ? 11.9f : 307.1f,71}, {direction*60,0}, {4,4}};
+            match.players[shooter] = {{green ? 23.2f : 295.8f,66}, {direction*480,0}, {5,7}};
+            const auto first = step(match, {});
+            EXPECT_EQ(std::ranges::count(first, EventKind::Impact, &MatchEvent::kind), 1);
+            EXPECT_EQ(match.last_ball_touch, shooter);
+            EXPECT_EQ(match.phase, Phase::Playing);
+            for (int i = 0; i < 4 && match.phase == Phase::Playing; ++i) step(match, {});
+            ASSERT_EQ(match.phase, Phase::Dissolving);
+            EXPECT_EQ(match.last_scorer, shooter);
+            const int wait = match.dissolve_remaining;
+            for (int i = 0; i < wait; ++i) step(match, {});
+        }
+        EXPECT_EQ(match.heat_charges[shooter], HeatCharge::Ready);
+        step(match, power(shooter, {PowerEdge::Press, PowerEdge::Release}));
+        EXPECT_EQ(match.burn_ticks[shooter], power_burn_ticks);
+    }
+}
+
+TEST(PowerShotCredit, DefenderCanRedirectAnUnscoredBallBeforeTheLine)
+{
+    auto match = make_match(Mode::OneVsOne);
+    match.players[0] = {{13,66}, {}, {5,7}};
+    match.ball = {{25,71}, {-1000,0}, {4,4}};
+    const auto events = step(match, {});
+    EXPECT_EQ(std::ranges::count(events, EventKind::Impact, &MatchEvent::kind), 1);
+    EXPECT_EQ(match.phase, Phase::Playing);
+    EXPECT_GT(match.ball.velocity.x, 0);
+    EXPECT_EQ(match.segments[0], 3);
+}
+
 TEST(PowerShotCredit, TeammateOwnGoalsAndUntouchedGoalsDoNotContinueStreak)
 {
     auto match = make_match(Mode::TwoVsTwo);

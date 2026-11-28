@@ -24,11 +24,13 @@ ctest --preset dev --output-on-failure
 ./build_and_run.sh
 ```
 
-Run `conan profile detect` only if you do not already have a Conan profile. After configuring once, run `./build_and_run.sh` to rebuild and launch Speedball. It opens a separate process when Python 3 is available and runs in the foreground otherwise. The script forwards game arguments, for example `./build_and_run.sh --aspect=4:3`. On macOS, you can also open `build/dev/Speedball.app` directly. Launch the game in a graphical session with an accelerated SDL renderer. Use `--aspect=4:3` to see the full arena letterboxed in a 4:3 window. See [Pi performance](docs/pi-performance.md) for the separate scripted four-player benchmark and hardware checklist.
+Run `conan profile detect` only if you do not already have a Conan profile. After configuring once, run `./build_and_run.sh` to rebuild and launch Speedball. It opens a separate process when Python 3 is available and runs in the foreground otherwise. The script forwards game arguments, for example `./build_and_run.sh --aspect=4:3`. On macOS, you can also open `build/dev/Speedball.app` directly. Launch the game in a graphical session with an accelerated SDL renderer. Speedball starts in 4:3 by default. Use `--aspect=16:9` to start in widescreen, or press Left/Right in the pause menu to switch between 4:3 and 16:9 without restarting the match. See [Pi performance](docs/pi-performance.md) for the separate scripted four-player benchmark and hardware checklist.
 
 ## Audio
 
-The supplied title track loops on the title screen. The game-over track plays once when the final banner appears. Jumps, player–ball impacts and deaths use the approved WAVs. The supplied *Meteora* 8-bit edit loops in the character-select lobby. At kickoff, gameplay switches to a shuffle of every MP3 in `soundtrack/music`. Each track gets one turn per cycle; the next cycle uses a different order. Pausing suspends the current track, and your place in the shuffle carries through rematches until you quit the app. If there is no audio device, the game can still run silently.
+The supplied title track loops on the title screen. The game-over track plays once when the final banner appears. Jumps, player–ball impacts and deaths use the approved WAVs. The supplied *Meteora* 8-bit edit loops in the character-select lobby. At kickoff, gameplay switches to a shuffle of every MP3 in `soundtrack/music`. Each track gets one turn per cycle; the next cycle uses a different order. Pausing suspends the current track, and your place in the shuffle carries through rematches until you quit the app. Gameplay tracks use fixed, per-track gains based on measured integrated loudness (−24 LUFS target, −4 dBTP music peak ceiling). This evens out perceived volume without modifying the MP3s, compressing their dynamics, or changing the system volume. If there is no audio device, the game can still run silently.
+
+After adding or replacing soundtrack MP3s, regenerate the shipped measurements with `python3 soundtrack/measure_loudness.py` (requires FFmpeg only for this step).
 
 ## Play
 
@@ -40,7 +42,7 @@ The supplied title track loops on the title screen. The game-over track plays on
 
 Each player joins with their own input. Choose Purple or Green, then lock a character. Duplicate picks are allowed. Once both teams are full and locked, press **Start** separately to kick off. A 2v2 match needs at least two controllers if both keyboard layouts are used.
 
-In a match, move with A / D, Left / Right, or the controller D-pad / left stick. Jump with W, Up, or the controller south button. Double-tap S, Down, or controller down in midair to dive. Double-tap either horizontal direction to dash on the ground or in midair. Escape or your Start binding toggles pause. If a controller is removed, use Confirm on an unassigned input to fill the named seat, then Start to resume. After three goals, Confirm plays a rematch with the same lineup; Back returns to the lobby.
+In a match, move with A / D, Left / Right, or the controller D-pad / left stick. Jump with W, Up, or the controller south button. Double-tap S, Down, or controller down in midair to dive. Double-tap either horizontal direction to dash on the ground or in midair. Dash sideways into a resting ball to pop it straight up by about one and a half character heights. Escape or your Start binding toggles pause. If a controller is removed, use Confirm on an unassigned input to fill the named seat, then Start to resume. After three goals, Confirm plays a rematch with the same lineup; Back returns to the lobby.
 
 See the [design](docs/superpowers/specs/2026-11-27-speedball-design.md) and [implementation plan](docs/superpowers/plans/2026-11-27-speedball.md).
 

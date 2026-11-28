@@ -1,4 +1,5 @@
 #include "audio/playback.hpp"
+#include "audio/loudness.hpp"
 #include "audio/playlist.hpp"
 #include "app/game_layer.hpp"
 
@@ -6,6 +7,7 @@
 #include <SDL.h>
 #include <SDL_mixer.h>
 #include <gtest/gtest.h>
+#include <cmath>
 #include <set>
 
 namespace speedball {
@@ -62,6 +64,36 @@ TEST(Audio, EmptySingleAndTwoTrackPlaylists)
     EXPECT_NE(first, second);
     EXPECT_EQ(couple.next(), second);
     EXPECT_EQ(couple.next(), first);
+}
+
+TEST(Audio, LoudnessCompensationMatchesQuietAndLoudTracksAndRespectsPeakHeadroom)
+{
+    EXPECT_EQ(normalized_music_volume({-24, -8}), 128);
+    EXPECT_NEAR(normalized_music_volume({-18, -8}), 64, 1);
+    EXPECT_NEAR(normalized_music_volume({-12, -8}), 32, 1);
+    EXPECT_EQ(normalized_music_volume({-24, 0}), 80);
+    EXPECT_EQ(normalized_music_volume({-30, -9}), 128);
+}
+
+TEST(Audio, EveryShuffledTrackHasPackagedLoudnessMeasurements)
+{
+    const auto root = std::filesystem::path(SPEEDBALL_TEST_AUDIO);
+    const auto tracks = find_match_tracks(root / "music");
+    const auto measurements = load_track_loudness(root / "match_loudness.json");
+    ASSERT_FALSE(tracks.empty());
+    for (const auto& path : tracks) {
+        const auto key = path.lexically_relative(root / "music").generic_u8string();
+        ASSERT_TRUE(measurements.contains(key)) << path.string();
+        SCOPED_TRACE(path.string());
+        const auto levels = measurements.at(key);
+        const int volume = normalized_music_volume(levels);
+        ASSERT_GT(volume, 0);
+        const double gain = 20 * std::log10(volume / 128.0);
+        EXPECT_GE(levels.lufs + gain, -26.7);
+        EXPECT_LE(levels.lufs + gain, -23.6);
+        EXPECT_LE(levels.true_peak_db + gain, -4);
+    }
+    EXPECT_TRUE(load_track_loudness(root / "missing-loudness.json").empty());
 }
 
 TEST(Audio, GameLayerOnlyPlaysJumpAfterAnAcceptedSimulationTick)
@@ -127,21 +159,26 @@ TEST(Audio, SuppliedFilesDecodeAndMusicDoesNotRestartDuringAnUnchangedScreen)
     audio.update(Music::None, {});
     audio.update(Music::Lobby, {});
     ASSERT_EQ(Mix_PlayingMusic(), 1) << Mix_GetError();
+    Mix_VolumeMusic(1);
     audio.update(Music::Match, {});
     ASSERT_EQ(Mix_PlayingMusic(), 1) << Mix_GetError();
+    EXPECT_GT(Mix_VolumeMusic(-1), 1);
     audio.update(Music::MatchPaused, {});
     EXPECT_EQ(Mix_PausedMusic(), 1);
     audio.update(Music::Match, {});
     EXPECT_EQ(Mix_PausedMusic(), 0);
     Mix_HaltMusic();
+    Mix_VolumeMusic(1);
     audio.update(Music::Match, {});
     EXPECT_EQ(Mix_PlayingMusic(), 1);
+    EXPECT_GT(Mix_VolumeMusic(-1), 1);
     audio.update(Music::None, {});
     EXPECT_EQ(Mix_PlayingMusic(), 0);
     const std::array cues{Sound::Jump, Sound::BallHit, Sound::Death};
     audio.update(Music::GameOver, cues);
     ASSERT_EQ(Mix_PlayingMusic(), 1) << Mix_GetError();
     EXPECT_GE(Mix_Playing(-1), 3);
+    EXPECT_EQ(Mix_VolumeMusic(-1), 56);
     Mix_HaltMusic();
     audio.update(Music::GameOver, {});
     EXPECT_EQ(Mix_PlayingMusic(), 0);
