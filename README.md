@@ -51,9 +51,9 @@ After configuring, run `./build_and_run.sh` to rebuild and launch. It opens a se
 
 Speedball starts windowed in 4:3. On the title screen, press the controller’s east button (B on Xbox), **Q**, or **Backspace** to toggle borderless desktop fullscreen without changing the player count. The footer shows the active display mode. Run `./build_and_run.sh --aspect=16:9` to start in widescreen, or press Left/Right in the pause menu to switch aspect ratios without restarting the match.
 
-### Build release installers (planned)
+### Build and release installers
 
-The planned workflow builds from an exact Git tag and collects packages in `dist/<tag>/`. Linux packages and the Windows cross-build will use Docker Compose; the macOS package will use Apple’s tools on a Mac. Docker Desktop’s Linux daemon cannot run a macOS build container. See the [installer design](docs/superpowers/specs/2026-11-28-installers-design.md) for the full matrix. The [Windows prototype](packaging/windows-prototype/README.md) instead builds and packages natively with MSVC and NSIS; the all-platform release workflow is not implemented yet.
+See [GitHub Actions build and release](docs/github-actions.md) for CI checks, local installer builds, and how to build or publish a tagged installer set. The release workflow is manual and defaults to a dry run; it does not tag or publish without an explicit opt-in.
 
 ## Testing
 

@@ -83,8 +83,8 @@ TEST(Audio, EveryShuffledTrackHasPackagedLoudnessMeasurements)
     ASSERT_FALSE(tracks.empty());
     for (const auto& path : tracks) {
         const auto key = path.lexically_relative(root / "music").generic_u8string();
-        ASSERT_TRUE(measurements.contains(key)) << path.string();
-        SCOPED_TRACE(path.string());
+        SCOPED_TRACE(reinterpret_cast<const char*>(key.c_str()));
+        ASSERT_TRUE(measurements.contains(key));
         const auto levels = measurements.at(key);
         const int volume = normalized_music_volume(levels);
         ASSERT_GT(volume, 0);
@@ -145,8 +145,8 @@ TEST(Audio, EveryPackagedMatchTrackCanStart)
     const auto paths = find_match_tracks(std::filesystem::path(SPEEDBALL_TEST_AUDIO) / "music");
     ASSERT_FALSE(paths.empty());
     for (const auto& path : paths) {
-        SCOPED_TRACE(path.string());
         const auto utf8 = path.u8string();
+        SCOPED_TRACE(reinterpret_cast<const char*>(utf8.c_str()));
         const std::unique_ptr<Mix_Music, decltype(&Mix_FreeMusic)> track{
             Mix_LoadMUS(reinterpret_cast<const char*>(utf8.c_str())), Mix_FreeMusic};
         ASSERT_TRUE(track) << Mix_GetError();

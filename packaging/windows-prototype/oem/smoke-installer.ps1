@@ -1,7 +1,13 @@
 # Prototype: this installs and removes Speedball machine-wide. Run only in a disposable Windows guest.
-param([Parameter(Mandatory)][string]$Installer)
+param(
+    [Parameter(Mandatory)][string]$Installer,
+    [string]$ResultsDirectory,
+    [string]$ExpectedVersion
+)
 $ErrorActionPreference = 'Stop'
-$results = '\\host.lan\Data'
+$guest = -not $ResultsDirectory
+$results = if ($guest) { '\\host.lan\Data' } else { $ResultsDirectory }
+if (-not $guest) { New-Item -ItemType Directory -Force -Path $results | Out-Null }
 $log = Join-Path $env:TEMP 'speedball-smoke.log'
 $stderr = Join-Path $env:TEMP 'speedball-assets.stderr.log'
 $stdout = Join-Path $env:TEMP 'speedball-assets.stdout.log'
@@ -37,7 +43,8 @@ try {
     $process = Start-Process -FilePath $Installer -ArgumentList '/S' -Wait -PassThru
     if ($process.ExitCode -ne 0) { throw "Installer exited with $($process.ExitCode)." }
     Assert-Amd64Executable $game
-    if ((Get-ItemProperty -LiteralPath $registry).InstallLocation -ne $root) {
+    $record = Get-ItemProperty -LiteralPath $registry
+    if ($record.InstallLocation -ne $root -or ($ExpectedVersion -and $record.DisplayVersion -ne $ExpectedVersion)) {
         throw 'Missing or incorrect Add/Remove Programs record.'
     }
     if (-not (Test-Path -LiteralPath $shortcut -PathType Leaf)) { throw 'Missing Start menu shortcut.' }
@@ -65,7 +72,7 @@ try {
 }
 
 # Publish the verdict last so the host never sees a partially written result.
-for ($i = 0; $i -lt 30; $i++) {
+for ($i = 0; $i -lt $(if ($guest) { 30 } else { 1 }); $i++) {
     try {
         Copy-Item -LiteralPath $log -Destination $results -Force
         Set-Content -LiteralPath (Join-Path $results 'result.tmp') -Value $verdict -Encoding Ascii
@@ -73,7 +80,7 @@ for ($i = 0; $i -lt 30; $i++) {
         if ($verdict -eq 'PASS') { exit 0 }
         exit 1
     } catch {
-        Start-Sleep -Seconds 5
+        if ($guest) { Start-Sleep -Seconds 5 }
     }
 }
 throw "Cannot publish smoke result to $results. Guest log: $log"

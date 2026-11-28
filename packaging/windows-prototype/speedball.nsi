@@ -3,6 +3,15 @@ Unicode true
 !include "WinVer.nsh"
 !include "x64.nsh"
 
+!ifndef NUMERIC_VERSION
+!define NUMERIC_VERSION "0.0.0.0"
+!endif
+VIProductVersion "${NUMERIC_VERSION}"
+VIAddVersionKey /LANG=1033 "ProductName" "Speedball"
+VIAddVersionKey /LANG=1033 "FileDescription" "Speedball installer"
+VIAddVersionKey /LANG=1033 "FileVersion" "${NUMERIC_VERSION}"
+VIAddVersionKey /LANG=1033 "ProductVersion" "${BUILD_LABEL}"
+VIAddVersionKey /LANG=1033 "LegalCopyright" "Speedball contributors"
 Name "Speedball ${BUILD_LABEL}"
 OutFile "Speedball-${BUILD_LABEL}-windows-x64.exe"
 InstallDir "$PROGRAMFILES64\Speedball"
