@@ -1,4 +1,5 @@
 from pathlib import Path
+import subprocess
 import tempfile
 import sys
 import unittest
@@ -9,6 +10,13 @@ import release_publish as publisher
 
 
 class ReleaseAssetsTest(unittest.TestCase):
+    def test_linux_packager_can_query_the_stage_filename(self):
+        result = subprocess.run([sys.executable, assets.__file__, 'names', '--version',
+                                 'v1.2.3-beta.4', '--stage', 'debian-arm64'],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), ['Speedball-v1.2.3-beta.4-debian12-arm64.deb'])
+
     def test_versions(self):
         self.assertEqual(assets.parse_version('v1.2.3').debian, '1.2.3')
         self.assertEqual(assets.parse_version('v1.2.3-beta.4').debian, '1.2.3~beta.4')

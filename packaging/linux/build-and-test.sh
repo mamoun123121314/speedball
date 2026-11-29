@@ -6,9 +6,9 @@ if [[ ${1:-} == --inside ]]; then inside=true; shift; fi
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$repo"
 case $1 in
-    ubuntu-amd64) stage=ubuntu; target=ubuntu:24.04; arch=amd64; machine=x86_64; docker_arch=amd64; suffix=ubuntu24.04-amd64.deb ;;
-    debian-arm64) stage=debian; target=debian:12-slim; arch=arm64; machine=aarch64; docker_arch=arm64; suffix=debian12-arm64.deb ;;
-    el9-x86_64) stage=el9; target=rockylinux/rockylinux:9; arch=x86_64; machine=x86_64; docker_arch=amd64; suffix=el9-x86_64.rpm ;;
+    ubuntu-amd64) stage=ubuntu; target=ubuntu:24.04; arch=amd64; machine=x86_64; docker_arch=amd64 ;;
+    debian-arm64) stage=debian; target=debian:12-slim; arch=arm64; machine=aarch64; docker_arch=arm64 ;;
+    el9-x86_64) stage=el9; target=rockylinux/rockylinux:9; arch=x86_64; machine=x86_64; docker_arch=amd64 ;;
     *) echo "Unknown Linux stage: $1" >&2; exit 2 ;;
 esac
 version=$(python3 packaging/release_assets.py version --version "$2")
@@ -19,7 +19,7 @@ if [[ $stage == el9 ]]; then
 else
     package_version=$(python3 packaging/release_assets.py version --version "$version" --field debian)
 fi
-name="Speedball-$version-$suffix"
+name=$(python3 packaging/release_assets.py names --version "$version" --stage "$1")
 mkdir -p "$3"
 output=$(cd "$3" && pwd)
 
