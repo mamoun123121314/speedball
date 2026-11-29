@@ -89,7 +89,7 @@ TEST(GoalBanner, OnlyScoringSeatsSpeakThroughoutTheDeathAnimation)
                     } else EXPECT_TRUE(scoring[seat].empty());
                 }
                 for (int tick = 0; tick < goal_sequence_ticks(goal == 3); ++tick) {
-                    ASSERT_EQ(quips.visible(match), tick < death_animation_ticks ? scoring : silent)
+                    ASSERT_EQ(quips.visible(match), tick * tick_seconds < 3.1 ? scoring : silent)
                         << "goal " << goal << ", tick " << tick;
                     step(match, {});
                 }
