@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <set>
+#include <utility>
 #include <gtest/gtest.h>
 
 namespace speedball {
@@ -34,9 +35,10 @@ TEST(GoalBanner, EachScoringPlayerUsesTheWholeCharacterPoolBeforeRepeating)
     match.dissolve_remaining = goal_sequence_ticks(false);
     GoalQuips quips;
     std::mt19937 rng(42);
-    for (Character character : {Character::Layne, Character::Scott, Character::Kurt, Character::Chris}) {
+    for (const auto [character, count] : {std::pair{Character::Layne, 10}, {Character::Scott, 12},
+                                         {Character::Kurt, 13}, {Character::Chris, 11}}) {
+        ASSERT_EQ(quip_pool(character).size(), count);
         const Roster roster{character, character, character, character};
-        const int count = character == Character::Chris ? 8 : 6;
         std::array<std::string_view, 2> previous{};
         std::array<std::set<std::string_view>, 2> first_cycle;
         bool different_orders = false;

@@ -17,6 +17,10 @@ inline std::span<const std::string_view> quip_pool(Character character)
         "Im the man in the box",
         "Yeah, here come the rooster",
         "Next week, I turn 28",
+        "Feed my eyes. Jesus Christ",
+        "Hey your weak will won't help heal her heart",
+        "As of now, I bet you've got me wrong",
+        "I'm a riddle so strong, can you ccan't break me",
     };
     static constexpr std::string_view scott[]{
         "Friends don't mean a thing ...",
@@ -25,6 +29,12 @@ inline std::span<const std::string_view> quip_pool(Character character)
         "Smoke a cigarette, and lie some more",
         "With all I've said and all that's dead for you, you lied, goodbye.",
         "I feel that time's a wasted go",
+        "yeah, here comes the water",
+        "Time to take her home, her dizzy head is conscience laden",
+        "Time to wait too long, conversations kill",
+        "Too much trippin and my soul's worn thin",
+        "And I think I think too much ...",
+        "Moderation is masturbation",
     };
     static constexpr std::string_view kurt[]{
         "Everyone is gay !",
@@ -33,6 +43,13 @@ inline std::span<const std::string_view> quip_pool(Character character)
         "A Mosquito, My Lobito!",
         "Polly wants a cracker. I think I should get off her first",
         "Rape me my friend, I'm not the only one",
+        "I need an easy friend ...",
+        "When I swear that I don't have a gun",
+        "I like warm milk and laxatives.",
+        "Grandma take me home, Grandma take me home ?",
+        "Tell me, where did you sleep last night?",
+        "It is now my duty to completely drain you.",
+        "I'm on a plane, I can't complain",
     };
     static constexpr std::string_view chris[]{
         "Looking California, Feeling Minnesota.",
@@ -43,6 +60,9 @@ inline std::span<const std::string_view> quip_pool(Character character)
         "Crack a smile and cut your mouth and drown in alcohol",
         "Arms held out in your Jesus Christ pose. Thorns and shroud like it's the coming of the lord.",
         "Nothing seems to kill me, no matter how hard I try. Nothing is closing my eyes.",
+        "I don't mind stealing bread, but I'm going hungry...",
+        "About as low as I can get; I'd leave but I can't forget",
+        "I don't like what you've got me hangin from",
     };
     switch (character) {
     case Character::Layne: return layne;
