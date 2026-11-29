@@ -44,6 +44,11 @@ TickEvents MatchClock::advance(Match& match, double seconds, std::array<SeatActi
         }
         all.insert(all.end(), events.begin(), events.end());
         remainder -= tick_seconds;
+        if (std::ranges::any_of(events, [](const auto& e) { return e.kind == EventKind::Kickoff; })) {
+            // Hand control to the kickoff countdown before simulating the new rally.
+            remainder = 0;
+            break;
+        }
     }
     return all;
 }

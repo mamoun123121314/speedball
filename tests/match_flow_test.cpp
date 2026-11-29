@@ -139,7 +139,7 @@ TEST(MatchFlow, HoldsFrozenArenaAfterDefendersDisappear)
     step(match, {});
     const Vec2 frozen_ball = match.ball.position;
     const Vec2 frozen_player = match.players[0].position;
-    EXPECT_DOUBLE_EQ((dissolve_ticks - death_animation_ticks) * tick_seconds, 5.0);
+    EXPECT_DOUBLE_EQ((dissolve_ticks - quip_display_ticks) * tick_seconds, 5.0);
     for (int i = 0; i < dissolve_ticks - 1; ++i) {
         EXPECT_TRUE(step(match, {{{1,true}}}).empty());
         ASSERT_EQ(match.phase, Phase::Dissolving);

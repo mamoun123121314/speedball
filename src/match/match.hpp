@@ -79,12 +79,13 @@ inline constexpr int power_aim_ticks = 600;
 inline constexpr float ball_speed_limit = 720.f;
 
 inline constexpr int death_animation_ticks = 96;
+inline constexpr int quip_display_ticks = death_animation_ticks + 90;
 inline constexpr int death_message_ticks = 300;
 inline constexpr int final_message_ticks = 78;
-inline constexpr int dissolve_ticks = death_animation_ticks + death_message_ticks;
+inline constexpr int dissolve_ticks = quip_display_ticks + death_message_ticks;
 constexpr int goal_sequence_ticks(bool final_goal)
 {
-    return death_animation_ticks + (final_goal ? final_message_ticks : death_message_ticks);
+    return quip_display_ticks + (final_goal ? final_message_ticks : death_message_ticks);
 }
 Match make_match(Mode mode, arena::MapId map = arena::MapId::Default);
 void reset_match(Match& match);

@@ -270,6 +270,8 @@ void GameLayer::OnUpdate(Hazel::Timestep elapsed)
         }
         if (event.kind == EventKind::Kickoff) {
             quote_.reset();
+            clear_inputs();
+            kickoff_remaining_ = 3;
         }
         if (event.kind == EventKind::GoalCrossing) {
             controller_settings_.clear_gameplay_edges();
@@ -320,8 +322,8 @@ ArenaFrame GameLayer::frame() const
     } else if (kickoff_remaining_ > 0) {
         result.kickoff_countdown = true;
         result.banner = std::to_string(static_cast<int>(std::ceil(kickoff_remaining_)));
-    } else if (over || (dissolving && death_elapsed >= death_animation_ticks)) {
-        result.banner_drip = over ? 1.f : static_cast<float>(death_elapsed - death_animation_ticks) / (final_goal ? final_message_ticks : death_message_ticks);
+    } else if (over || (dissolving && death_elapsed >= quip_display_ticks)) {
+        result.banner_drip = over ? 1.f : static_cast<float>(death_elapsed - quip_display_ticks) / (final_goal ? final_message_ticks : death_message_ticks);
         if (match_.winner) {
             result.banner = "GAME OVER\n";
             int winners = 0;

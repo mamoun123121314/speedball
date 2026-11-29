@@ -99,7 +99,7 @@ public:
     Lines visible(const Match& match) const
     {
         const int elapsed = goal_sequence_ticks(match.winner.has_value()) - match.dissolve_remaining;
-        return match.phase == Phase::Dissolving && elapsed < death_animation_ticks ? selected_ : Lines{};
+        return match.phase == Phase::Dissolving && elapsed < quip_display_ticks ? selected_ : Lines{};
     }
 
 private:

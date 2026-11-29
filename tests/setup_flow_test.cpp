@@ -296,8 +296,17 @@ TEST(SetupFlow, ConfirmingRematchCountsDownBeforePlayResumes)
         game.on_input({keys, LocalButton::Right, false});
         ticks(130);
         ASSERT_EQ(game.frame().meters, (std::array{3, 3 - goal}));
-        ticks(goal_sequence_ticks(goal == 3));
-        if (goal < 3) EXPECT_TRUE(game.frame().banner.empty());
+        if (goal == 3) {
+            ticks(goal_sequence_ticks(true));
+        } else {
+            for (int i = 0; i <= dissolve_ticks && !game.frame().kickoff_countdown; ++i) ticks(1);
+            for (const char* digit : {"3", "2", "1"}) {
+                ASSERT_EQ(game.frame().banner, digit);
+                EXPECT_FLOAT_EQ(game.frame().ball_y, kickoff.ball_y);
+                game.OnUpdate(1.f);
+            }
+            ASSERT_TRUE(game.frame().banner.empty());
+        }
     }
     ASSERT_NE(game.frame().banner.find("CONFIRM REMATCH"), std::string::npos);
     ticks(60);
